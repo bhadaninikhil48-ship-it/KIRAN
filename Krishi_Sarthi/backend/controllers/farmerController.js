@@ -1,4 +1,5 @@
 import db from "../config/db.js";
+import { geocodeAddress } from "../services/locationService.js";
 
 export const getProfile = async (req, res) => {
     try {
@@ -11,7 +12,9 @@ export const getProfile = async (req, res) => {
                 fp.phone,
                 fp.village,
                 fp.district,
-                fp.state
+                fp.state,
+                fp.latitude,
+                fp.longitude
              FROM users u
              LEFT JOIN farmer_profiles fp
                 ON u.id = fp.user_id
@@ -46,8 +49,24 @@ export const updateProfile = async (req, res) => {
             phone,
             village,
             district,
-            state
+            state,
+            latitude,
+            longitude
         } = req.body;
+
+        let finalLat = latitude != null && !isNaN(Number(latitude)) ? Number(latitude) : null;
+        let finalLng = longitude != null && !isNaN(Number(longitude)) ? Number(longitude) : null;
+
+        if (finalLat == null || finalLng == null) {
+            const addrString = [village, district, state].filter(Boolean).join(", ");
+            if (addrString) {
+                const geocoded = await geocodeAddress(addrString);
+                if (geocoded) {
+                    finalLat = geocoded.lat;
+                    finalLng = geocoded.lng;
+                }
+            }
+        }
 
         const [existingProfile] = await db.query(
             "SELECT id FROM farmer_profiles WHERE user_id = ?",
@@ -58,23 +77,26 @@ export const updateProfile = async (req, res) => {
 
             await db.query(
                 `UPDATE farmer_profiles
-                 SET phone = ?, village = ?, district = ?, state = ?
+                 SET phone = ?, village = ?, district = ?, state = ?,
+                     latitude = COALESCE(?, latitude), longitude = COALESCE(?, longitude)
                  WHERE user_id = ?`,
-                [phone, village, district, state, userId]
+                [phone, village, district, state, finalLat, finalLng, userId]
             );
 
         } else {
 
             await db.query(
                 `INSERT INTO farmer_profiles
-                 (user_id, phone, village, district, state)
-                 VALUES (?, ?, ?, ?, ?)`,
-                [userId, phone, village, district, state]
+                 (user_id, phone, village, district, state, latitude, longitude)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [userId, phone, village, district, state, finalLat, finalLng]
             );
         }
 
         res.json({
-            message: "Farmer profile saved successfully"
+            message: "Farmer profile saved successfully",
+            latitude: finalLat,
+            longitude: finalLng
         });
 
     } catch (error) {

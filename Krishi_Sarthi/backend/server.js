@@ -12,7 +12,10 @@ import addressRoutes from "./routes/addressRoutes.js";
 import fpoRoutes from "./routes/fpoRoutes.js";
 
 import priceRoutes from "./routes/priceRoutes.js";
+import mspRoutes from "./routes/mspRoutes.js";
 import "./jobs/priceJob.js";
+import "./jobs/retentionJob.js";
+import "./jobs/requirementExpiryJob.js";
 
 
 import cors from "cors";
@@ -33,6 +36,7 @@ app.use("/api/contracts", contractRoutes);
 app.use("/api/negotiations", negotiationRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/fpo", fpoRoutes);
+app.use("/api/msp", mspRoutes);
 
 app.use("/price", priceRoutes);
 

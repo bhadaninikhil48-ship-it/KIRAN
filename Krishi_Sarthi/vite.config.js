@@ -7,3 +7,4 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   envPrefix: ['VITE_', 'MY_'],
 })
+// restarted 2026-09-23 23:14

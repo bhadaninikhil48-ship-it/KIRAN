@@ -1,7 +1,15 @@
 import db from "../config/db.js";
+import { geocodeAddress } from "../services/locationService.js";
 
 // Ensure table exists on initialization
 let tableInitialized = false;
+function parseValidCoordinate(value, min, max) {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return Math.round(num * 10000000) / 10000000;
+}
+
 async function ensureAddressTable() {
   if (tableInitialized) return;
   try {
@@ -122,6 +130,20 @@ export const createAddress = async (req, res) => {
       );
     }
 
+    let finalLat = parseValidCoordinate(latitude, -90, 90);
+    let finalLng = parseValidCoordinate(longitude, -180, 180);
+
+    // Only forward-geocode when valid explicit coordinates were not supplied
+    if (finalLat == null || finalLng == null) {
+      finalLat = null;
+      finalLng = null;
+      const geocoded = await geocodeAddress(effectiveFullAddress);
+      if (geocoded) {
+        finalLat = geocoded.lat;
+        finalLng = geocoded.lng;
+      }
+    }
+
     const [insertResult] = await db.query(
       `INSERT INTO addresses 
        (user_id, user_role, name, tag, village_locality, landmark, district, state, pincode, full_address, latitude, longitude, is_default)
@@ -137,8 +159,8 @@ export const createAddress = async (req, res) => {
         state.trim(),
         pincode ? pincode.trim() : null,
         effectiveFullAddress,
-        latitude != null && !isNaN(Number(latitude)) ? Number(latitude) : null,
-        longitude != null && !isNaN(Number(longitude)) ? Number(longitude) : null,
+        finalLat,
+        finalLng,
         shouldBeDefault ? 1 : 0,
       ]
     );
@@ -215,6 +237,21 @@ export const updateAddress = async (req, res) => {
       (pincode || current.pincode) ? `PIN: ${pincode || current.pincode}` : null,
     ].filter(Boolean).join(", ");
 
+    const explicitLat = parseValidCoordinate(latitude, -90, 90);
+    const explicitLng = parseValidCoordinate(longitude, -180, 180);
+    let finalLat = explicitLat !== null && explicitLng !== null ? explicitLat : parseValidCoordinate(current.latitude, -90, 90);
+    let finalLng = explicitLat !== null && explicitLng !== null ? explicitLng : parseValidCoordinate(current.longitude, -180, 180);
+
+    if (finalLat == null || finalLng == null) {
+      finalLat = null;
+      finalLng = null;
+      const geocoded = await geocodeAddress(updatedFullAddress);
+      if (geocoded) {
+        finalLat = geocoded.lat;
+        finalLng = geocoded.lng;
+      }
+    }
+
     await db.query(
       `UPDATE addresses 
        SET name = ?, tag = ?, village_locality = ?, landmark = ?, district = ?, state = ?, pincode = ?, full_address = ?, latitude = ?, longitude = ?, is_default = ?
@@ -228,8 +265,8 @@ export const updateAddress = async (req, res) => {
         state || current.state,
         pincode !== undefined ? pincode : current.pincode,
         updatedFullAddress,
-        latitude != null ? Number(latitude) : current.latitude,
-        longitude != null ? Number(longitude) : current.longitude,
+        finalLat,
+        finalLng,
         shouldBeDefault ? 1 : 0,
         addressId,
         userId,

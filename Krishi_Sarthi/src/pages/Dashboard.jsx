@@ -23,8 +23,18 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Avatar } from "../components/ui/Avatar";
 import { CropImage } from "../components/ui/CropImage";
+import { Modal } from "../components/ui/Modal";
 import { AuthContext } from "../context/AuthContext";
 import { api } from "../services/api";
+import {
+  translateCrop,
+  translateUnit,
+  translateGrade,
+  translateDistrict,
+  translateStatus,
+  translateLocation,
+  translateMarket,
+} from "../utils/translationHelpers";
 
 export function Dashboard() {
   const { t } = useTranslation();
@@ -40,6 +50,9 @@ export function Dashboard() {
   const [marketPrices, setMarketPrices] = useState([]);
   const [activeLot, setActiveLot] = useState(null);
   const [produceStats, setProduceStats] = useState({ total: 0, available: 0, sold: 0 });
+  const [myProduce, setMyProduce] = useState([]);
+  const [farmerContracts, setFarmerContracts] = useState([]);
+  const [statModal, setStatModal] = useState({ isOpen: false, type: null, title: "", subtitle: "" });
   const [bestOpp, setBestOpp] = useState(null);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -54,29 +67,109 @@ export function Dashboard() {
         setLoadingData(true);
 
         // 1. Fetch Market Prices
-        const priceRes = await api.get("/api/market/prices");
+        const priceRes = await api.get("/api/market/prices").catch(() => null);
         const prices = priceRes?.prices || [];
         setMarketPrices(prices);
 
         // 2. Fetch Farmer Produce
-        const prodRes = await api.get("/api/produce/my");
+        const prodRes = await api.get("/api/produce/my").catch(() => null);
         const produceList = prodRes?.produce || [];
-        if (produceList.length > 0) {
-          setActiveLot(produceList[0]);
-        }
+        setMyProduce(produceList);
 
-        // 3. Fetch Produce Stats
-        const statsRes = await api.get("/api/produce/stats");
-        if (statsRes) {
-          setProduceStats({
-            total: statsRes.total || 0,
-            available: statsRes.available || 0,
-            sold: statsRes.sold || 0,
+        // 3. Fetch Farmer Contracts
+        const contractsRes = await api.get("/api/contracts/farmer").catch(() => null);
+        const contractsList = contractsRes?.contracts || [];
+        setFarmerContracts(contractsList);
+
+        // 4. Fetch Farmer Offers (for accepted offers)
+        const offersRes = await api.get("/api/offers/my").catch(() => null);
+        const offersList = offersRes?.offers || [];
+
+        // 5. Fetch Produce Stats
+        const statsRes = await api.get("/api/produce/stats").catch(() => null);
+        const totalCount = statsRes?.total ?? produceList.length;
+        const availableCount = statsRes?.available ?? produceList.filter((p) => p.status === "available").length;
+        const soldCount = statsRes?.sold ?? produceList.filter((p) => p.status === "sold").length;
+        const completedDealsCount = Math.max(soldCount, contractsList.length);
+
+        setProduceStats({
+          total: totalCount,
+          available: availableCount,
+          sold: completedDealsCount,
+        });
+
+        // 6. Resolve Lower Section Crop / Deal according to strict priority:
+        // Priority 1: In Delivery / Dispatched / Active fulfillment
+        const inDeliveryDeal = contractsList.find((c) =>
+          ["in_delivery", "in_transit", "dispatched", "transport"].includes(c.status?.toLowerCase())
+        );
+
+        // Priority 2: Confirmed / Active Deal
+        const activeConfirmedDeal = inDeliveryDeal || contractsList.find((c) =>
+          ["active", "confirmed", "accepted"].includes(c.status?.toLowerCase())
+        ) || (contractsList.length > 0 ? contractsList[0] : null);
+
+        const acceptedOffer = !activeConfirmedDeal ? offersList.find((o) => o.status === "accepted") : null;
+
+        if (inDeliveryDeal) {
+          setActiveLot({
+            isDeal: true,
+            deliveryStatus: "in_delivery",
+            dealStatusLabel: "In Delivery",
+            crop_name: inDeliveryDeal.crop_name,
+            quantity: inDeliveryDeal.quantity,
+            unit: inDeliveryDeal.unit,
+            quality_grade: inDeliveryDeal.quality_grade,
+            status: "In Delivery",
+            agreed_price: inDeliveryDeal.agreed_price,
+            total_amount: inDeliveryDeal.total_amount,
+            buyer_name: inDeliveryDeal.buyer_name,
+            location: inDeliveryDeal.delivery_location,
+            id: inDeliveryDeal.id,
           });
+        } else if (activeConfirmedDeal) {
+          setActiveLot({
+            isDeal: true,
+            deliveryStatus: "confirmed",
+            dealStatusLabel: activeConfirmedDeal.status === "completed" ? "Completed Deal" : "Confirmed Deal",
+            crop_name: activeConfirmedDeal.crop_name,
+            quantity: activeConfirmedDeal.quantity,
+            unit: activeConfirmedDeal.unit,
+            quality_grade: activeConfirmedDeal.quality_grade,
+            status: activeConfirmedDeal.status === "completed" ? "Completed" : "Contract Active",
+            agreed_price: activeConfirmedDeal.agreed_price,
+            total_amount: activeConfirmedDeal.total_amount,
+            buyer_name: activeConfirmedDeal.buyer_name,
+            location: activeConfirmedDeal.delivery_location,
+            id: activeConfirmedDeal.id,
+          });
+        } else if (acceptedOffer) {
+          setActiveLot({
+            isDeal: true,
+            deliveryStatus: "confirmed",
+            dealStatusLabel: "Confirmed Deal",
+            crop_name: acceptedOffer.crop_name,
+            quantity: acceptedOffer.quantity,
+            unit: acceptedOffer.unit,
+            quality_grade: acceptedOffer.quality_grade,
+            status: "Offer Accepted",
+            agreed_price: acceptedOffer.offer_price,
+            buyer_name: acceptedOffer.buyer_name,
+            id: acceptedOffer.id,
+          });
+        } else if (produceList.length > 0) {
+          // Priority 3: Most recent farmer crop/listing
+          setActiveLot({
+            ...produceList[0],
+            isDeal: false,
+          });
+        } else {
+          // Priority 4: No deals and no listings
+          setActiveLot(null);
         }
 
-        // 4. Fetch Best Opportunities (Open buyer requirements or highest market rate)
-        const reqRes = await api.get("/api/buyer/requirements/open");
+        // 7. Fetch Best Opportunities (Open buyer requirements or highest market rate)
+        const reqRes = await api.get("/api/buyer/requirements/open").catch(() => null);
         const reqs = reqRes?.requirements || [];
         if (reqs.length > 0) {
           setBestOpp({
@@ -88,6 +181,8 @@ export function Dashboard() {
             quantity: Number(reqs[0].quantity),
             unit: reqs[0].unit,
             location: reqs[0].location || "Regional Hub",
+            distance_km: reqs[0].distance_km,
+            distance_text: reqs[0].distance_text,
             score: 92,
             demand: "High",
             deliveryDate: reqs[0].required_by,
@@ -95,7 +190,7 @@ export function Dashboard() {
         } else if (prices.length > 0) {
           setBestOpp({
             type: "market",
-            title: `${prices[0].market_name} Auction`,
+            title: `${translateMarket(prices[0].market_name, t)} Auction`,
             crop: prices[0].crop_name,
             grade: "Mandi Standard",
             price: Number(prices[0].modal_price),
@@ -117,9 +212,12 @@ export function Dashboard() {
     fetchDashboardData();
   }, []);
 
-  // GSAP entrance and score animation
+  const hasAnimatedCardsRef = useRef(false);
+
+  // GSAP entrance and score animation (cards animate ONCE after initial load)
   useEffect(() => {
-    if (cardsContainerRef.current) {
+    if (!loadingData && cardsContainerRef.current && !hasAnimatedCardsRef.current) {
+      hasAnimatedCardsRef.current = true;
       const cards = cardsContainerRef.current.querySelectorAll(".dashboard-card");
       animateStagger(cards, {
         delay: 0.1,
@@ -127,7 +225,7 @@ export function Dashboard() {
       });
     }
 
-    if (scoreRef.current && bestOpp) {
+    if (!loadingData && scoreRef.current && bestOpp) {
       animateCounter(scoreRef.current, bestOpp.score || 90, 1.2);
     }
   }, [loadingData, bestOpp]);
@@ -176,9 +274,9 @@ export function Dashboard() {
 
       let message;
       if (matchedPrice) {
-        message = `Today's ${matchedPrice.crop_name} modal price is ₹${Number(matchedPrice.modal_price).toLocaleString()} per ${matchedPrice.arrival_unit || "quintal"} in ${matchedPrice.market_name}.`;
+        message = `Today's ${translateCrop(matchedPrice.crop_name, t)} modal price is ₹${Number(matchedPrice.modal_price).toLocaleString()} per ${matchedPrice.arrival_unit || "quintal"} in ${translateMarket(matchedPrice.market_name, t)}.`;
       } else if (marketPrices.length > 0) {
-        message = `Available live mandi prices in ${marketPrices[0].market_name}: ${marketPrices[0].crop_name} at ₹${Number(marketPrices[0].modal_price).toLocaleString()}/quintal.`;
+        message = `Available live mandi prices in ${translateMarket(marketPrices[0].market_name, t)}: ${translateCrop(marketPrices[0].crop_name, t)} at ₹${Number(marketPrices[0].modal_price).toLocaleString()}/quintal.`;
       } else {
         message = `I heard: "${event.results[0][0].transcript}". Please ask for Mandi rates of Tomato, Potato, Onion, or Wheat.`;
       }
@@ -217,6 +315,39 @@ export function Dashboard() {
   };
 
   const topMarketPrice = marketPrices[0];
+
+  const availableProduce = myProduce.filter((p) => p.status === "available");
+  const soldProduce = myProduce.filter((p) => p.status === "sold");
+  const completedDeals = [
+    ...farmerContracts.map((c) => ({
+      ...c,
+      isContract: true,
+    })),
+    ...soldProduce.map((p) => ({
+      ...p,
+      isContract: false,
+    })),
+  ];
+
+  const openStatModal = (type) => {
+    let title = "";
+    let subtitle = "";
+    if (type === "total") {
+      title = t("dashboard.totalLotsListed");
+      subtitle = `${myProduce.length} ${t("dashboard.noProduceDesc")}`;
+    } else if (type === "available") {
+      title = t("dashboard.activeAvailableLots");
+      subtitle = `${availableProduce.length} ${t("dashboard.activeAvailableLots")}`;
+    } else if (type === "sold") {
+      title = t("dashboard.completedDealsSold");
+      subtitle = `${completedDeals.length} ${t("dashboard.noCompletedDealsDesc")}`;
+    }
+    setStatModal({ isOpen: true, type, title, subtitle });
+  };
+
+  const closeStatModal = () => {
+    setStatModal({ isOpen: false, type: null, title: "", subtitle: "" });
+  };
 
   return (
     <div ref={cardsContainerRef} className="space-y-6 sm:space-y-8">
@@ -375,44 +506,62 @@ export function Dashboard() {
 
       {/* Produce Statistics Summary Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 border-gray-200/90 flex items-center justify-between">
+        <Card
+          onClick={() => openStatModal("total")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === "Enter" && openStatModal("total")}
+          className="p-4 border-gray-200/90 hover:border-gray-400 hover:shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+        >
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Total Lots Listed
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider group-hover:text-gray-700 transition-colors">
+              {t("dashboard.totalLotsListed")}
             </p>
             <h3 className="text-2xl font-bold text-gray-900 mt-0.5">
-              {produceStats.total}
+              {myProduce.length || produceStats.total}
             </h3>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-gray-100 text-gray-700 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-gray-100 text-gray-700 flex items-center justify-center group-hover:scale-105 transition-transform">
             <Package size={20} />
           </div>
         </Card>
 
-        <Card className="p-4 border-gray-200/90 flex items-center justify-between">
+        <Card
+          onClick={() => openStatModal("available")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === "Enter" && openStatModal("available")}
+          className="p-4 border-gray-200/90 hover:border-emerald-400 hover:shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+        >
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Active Available Lots
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider group-hover:text-emerald-700 transition-colors">
+              {t("dashboard.activeAvailableLots")}
             </p>
             <h3 className="text-2xl font-bold text-emerald-600 mt-0.5">
-              {produceStats.available}
+              {availableProduce.length || produceStats.available}
             </h3>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:scale-105 transition-transform">
             <ShoppingBasket size={20} />
           </div>
         </Card>
 
-        <Card className="p-4 border-gray-200/90 flex items-center justify-between">
+        <Card
+          onClick={() => openStatModal("sold")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === "Enter" && openStatModal("sold")}
+          className="p-4 border-gray-200/90 hover:border-blue-400 hover:shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+        >
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Completed Deals / Sold
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider group-hover:text-blue-700 transition-colors">
+              {t("dashboard.completedDealsSold")}
             </p>
             <h3 className="text-2xl font-bold text-blue-600 mt-0.5">
-              {produceStats.sold}
+              {completedDeals.length}
             </h3>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center group-hover:scale-105 transition-transform">
             <ReceiptText size={20} />
           </div>
         </Card>
@@ -438,14 +587,14 @@ export function Dashboard() {
 
                   <h3 className="text-lg font-bold text-gray-900 mt-0.5">
                     {topMarketPrice
-                      ? `${topMarketPrice.crop_name} (${topMarketPrice.market_name})`
+                      ? `${translateCrop(topMarketPrice.crop_name, t)} (${translateMarket(topMarketPrice.market_name, t)})`
                       : t("dashboard.todayTomatoPrice")}
                   </h3>
                 </div>
               </div>
 
               <Badge variant="emerald" dot className="shrink-0">
-                {topMarketPrice?.district || "Live Feed"}
+                {topMarketPrice?.district ? translateDistrict(topMarketPrice.district, t) : "Live Feed"}
               </Badge>
             </div>
 
@@ -457,7 +606,7 @@ export function Dashboard() {
               </span>
 
               <span className="text-sm font-medium text-gray-500">
-                / {topMarketPrice?.arrival_unit || "quintal"}
+                / {translateUnit(topMarketPrice?.arrival_unit || "quintal", t)}
               </span>
             </div>
 
@@ -486,11 +635,11 @@ export function Dashboard() {
 
               <div>
                 <span className="text-gray-400 block">
-                  Arrival Volume
+                  {t("dashboard.arrivalVolume")}
                 </span>
                 <span className="font-semibold text-gray-700">
                   {topMarketPrice?.arrival_quantity
-                    ? `${Number(topMarketPrice.arrival_quantity)} ${topMarketPrice.arrival_unit || "q"}`
+                    ? `${Number(topMarketPrice.arrival_quantity)} ${translateUnit(topMarketPrice.arrival_unit || "q", t)}`
                     : "Active"}
                 </span>
               </div>
@@ -510,64 +659,95 @@ export function Dashboard() {
                 )}
                 <div>
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    {t("dashboard.activeFarmLot")}
+                    {activeLot?.isDeal
+                      ? (activeLot?.deliveryStatus === "in_delivery" ? t("dashboard.activeDispatchDeal") : t("dashboard.confirmedDeal"))
+                      : t("dashboard.activeFarmLot")}
                   </p>
 
                   <h3 className="text-lg font-bold text-gray-900 mt-0.5">
-                    {activeLot ? `${activeLot.crop_name} Lot` : "My Farm Produce"}
+                    {activeLot ? `${translateCrop(activeLot.crop_name, t)} Lot` : t("dashboard.activeFarmLot")}
                   </h3>
                 </div>
               </div>
 
               {activeLot ? (
-                <Badge variant="green" className="shrink-0">{activeLot.status}</Badge>
+                <Badge
+                  variant={activeLot.isDeal ? (activeLot.deliveryStatus === "in_delivery" ? "purple" : "emerald") : "green"}
+                  className="shrink-0 capitalize"
+                >
+                  {translateStatus(activeLot.dealStatusLabel || activeLot.status, t)}
+                </Badge>
               ) : (
-                <Badge variant="gray" className="shrink-0">No Active Lot</Badge>
+                <Badge variant="gray" className="shrink-0">{t("dashboard.noActiveLot")}</Badge>
               )}
             </div>
 
             <div className="mt-4 flex items-baseline gap-2">
               <span className="text-3xl sm:text-4xl font-extrabold text-emerald-700 tracking-tight">
                 {activeLot
-                  ? `${activeLot.quantity} ${activeLot.unit}`
+                  ? `${activeLot.quantity} ${translateUnit(activeLot.unit, t)}`
                   : "0 kg"}
               </span>
 
               {activeLot && activeLot.unit === "kg" && (
                 <span className="text-sm font-medium text-gray-500">
-                  ({(Number(activeLot.quantity) / 100).toFixed(1)} Quintals)
+                  ({(Number(activeLot.quantity) / 100).toFixed(1)} {t("dashboard.quintals")})
+                </span>
+              )}
+
+              {activeLot?.agreed_price && (
+                <span className="text-xs sm:text-sm font-semibold text-emerald-800 ml-auto bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                  ₹{Number(activeLot.agreed_price).toLocaleString()} / {translateUnit(activeLot.unit, t)}
                 </span>
               )}
             </div>
 
             <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 font-medium text-gray-700">
+              <div className="flex items-center gap-2 font-medium text-gray-700 flex-wrap">
                 {activeLot?.crop_name ? (
                   <>
                     <CropImage crop={activeLot.crop_name} size="xs" className="rounded shrink-0" />
-                    <span className="font-semibold text-gray-900">{activeLot.crop_name}</span>
+                    <span className="font-semibold text-gray-900">{translateCrop(activeLot.crop_name, t)}</span>
                   </>
                 ) : (
-                  <span>List your harvest</span>
+                  <span>{t("dashboard.listYourHarvest")}</span>
                 )}
                 {activeLot?.quality_grade && (
                   <>
                     <span className="text-gray-300">•</span>
                     <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded">
-                      {activeLot.quality_grade}
+                      {translateGrade(activeLot.quality_grade, t)}
+                    </span>
+                  </>
+                )}
+                {activeLot?.buyer_name && (
+                  <>
+                    <span className="text-gray-300">•</span>
+                    <span className="text-gray-600">
+                      Buyer: <strong className="text-gray-900">{activeLot.buyer_name}</strong>
                     </span>
                   </>
                 )}
               </div>
 
-              <Link
-                to="/sell?action=new"
-                state={{ newCrop: true }}
-                className="text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-0.5 hover:underline"
-              >
-                {activeLot ? t("dashboard.updateLot") : "+ List Harvest"}
-                <ChevronRight size={14} />
-              </Link>
+              {activeLot?.isDeal ? (
+                <Link
+                  to="/transactions"
+                  className="text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-0.5 hover:underline"
+                >
+                  {t("dashboard.viewDealDetails")}
+                  <ChevronRight size={14} />
+                </Link>
+              ) : (
+                <Link
+                  to="/sell?action=new"
+                  state={{ newCrop: true }}
+                  className="text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-0.5 hover:underline"
+                >
+                  {activeLot ? t("dashboard.updateLot") : t("dashboard.listHarvestBtn")}
+                  <ChevronRight size={14} />
+                </Link>
+              )}
             </div>
           </Card>
         </div>
@@ -605,8 +785,14 @@ export function Dashboard() {
 
                       <span className="text-xs sm:text-sm text-gray-500 flex items-center gap-1">
                         <MapPin size={14} className="text-gray-400" />
-                        {bestOpp.location}
+                        {translateLocation(bestOpp.location, t)}
                       </span>
+
+                      {bestOpp.type === "buyer" && (
+                        <span className="text-xs font-semibold text-emerald-800 bg-emerald-100/70 px-2 py-0.5 rounded">
+                          {bestOpp.distance_text || (bestOpp.distance_km != null ? `📍 ~${bestOpp.distance_km} km away` : "📍 Distance unavailable")}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-baseline gap-2">
@@ -652,21 +838,21 @@ export function Dashboard() {
 
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                     <div>
-                      <span className="text-gray-400 block">Crop</span>
+                      <span className="text-gray-400 block">{t("common.crop", "Crop")}</span>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <CropImage crop={bestOpp.crop} size="xs" className="rounded shrink-0" />
-                        <span className="font-bold text-gray-900">{bestOpp.crop}</span>
+                        <span className="font-bold text-gray-900">{translateCrop(bestOpp.crop, t)}</span>
                       </div>
                     </div>
 
                     <div>
-                      <span className="text-gray-400 block">Grade</span>
-                      <span className="font-bold text-emerald-700">{bestOpp.grade}</span>
+                      <span className="text-gray-400 block">{t("common.grade", "Grade")}</span>
+                      <span className="font-bold text-emerald-700">{translateGrade(bestOpp.grade, t)}</span>
                     </div>
 
                     <div>
-                      <span className="text-gray-400 block">Volume</span>
-                      <span className="font-bold text-gray-800">{bestOpp.quantity} {bestOpp.unit}</span>
+                      <span className="text-gray-400 block">{t("common.quantity", "Volume")}</span>
+                      <span className="font-bold text-gray-800">{bestOpp.quantity} {translateUnit(bestOpp.unit, t)}</span>
                     </div>
 
                     <div>
@@ -816,6 +1002,259 @@ export function Dashboard() {
           )}
         </Card>
       </div>
+
+      {/* Stat Cards Detail Modal */}
+      <Modal
+        isOpen={statModal.isOpen}
+        onClose={closeStatModal}
+        title={statModal.title}
+        subtitle={statModal.subtitle}
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-4">
+          {/* Total Lots or Active Available Lots */}
+          {(statModal.type === "total" || statModal.type === "available") && (
+            <>
+              {((statModal.type === "total" ? myProduce : availableProduce).length === 0) ? (
+                <div className="text-center py-10 px-4 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                  <Package className="mx-auto h-12 w-12 text-gray-400" />
+                  <h4 className="mt-3 text-sm font-semibold text-gray-900">
+                    {statModal.type === "total" ? t("dashboard.noProduceListings") : t("dashboard.activeAvailableLots")}
+                  </h4>
+                  <p className="mt-1 text-xs text-gray-500 max-w-sm mx-auto">
+                    {statModal.type === "total"
+                      ? t("dashboard.noProduceDesc")
+                      : t("dashboard.noProduceDesc")}
+                  </p>
+                  <div className="mt-4">
+                    <Link
+                      to="/sell?action=new"
+                      state={{ newCrop: true }}
+                      onClick={closeStatModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-2xs"
+                    >
+                      <ShoppingBasket size={14} />
+                      {t("dashboard.listNewProduce")}
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {(statModal.type === "total" ? myProduce : availableProduce).map((item, idx) => {
+                    const statusVariant =
+                      item.status === "available" ? "emerald" :
+                      item.status === "sold" ? "blue" :
+                      item.status === "in_negotiation" ? "amber" : "neutral";
+
+                    return (
+                      <div
+                        key={item.id || idx}
+                        className="bg-white border border-gray-200/90 hover:border-gray-300 rounded-xl p-4 transition-all shadow-2xs"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <CropImage
+                              crop={item.crop_name}
+                              size="card"
+                              className="rounded-lg shadow-2xs shrink-0 border border-gray-100"
+                            />
+                            <div>
+                              <h4 className="font-bold text-gray-900 text-base">
+                                {translateCrop(item.crop_name, t)}
+                              </h4>
+                              <p className="text-xs text-gray-500 flex items-center gap-1.5 mt-0.5">
+                                <MapPin size={12} className="text-gray-400" />
+                                {item.location || t("navbar.primary_farmgate")}
+                              </p>
+                            </div>
+                          </div>
+
+                          <Badge variant={statusVariant} size="xs" dot className="capitalize shrink-0">
+                            {translateStatus(item.status || "available", t)}
+                          </Badge>
+                        </div>
+
+                        <div className="mt-3.5 pt-3 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                          <div>
+                            <span className="text-gray-500 block">{t("common.quantity")}</span>
+                            <span className="font-semibold text-gray-900">
+                              {item.quantity} {translateUnit(item.unit || "kg", t)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 block">{t("common.grade")}</span>
+                            <span className="font-semibold text-emerald-700">
+                              {translateGrade(item.quality_grade || "Grade A", t)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 block">{t("common.date")}</span>
+                            <span className="font-medium text-gray-800">
+                              {item.created_at ? new Date(item.created_at).toLocaleDateString() : "Recently"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Completed Deals / Sold Modal Content */}
+          {statModal.type === "sold" && (
+            <>
+              {completedDeals.length === 0 ? (
+                <div className="text-center py-10 px-4 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                  <ReceiptText className="mx-auto h-12 w-12 text-gray-400" />
+                  <h4 className="mt-3 text-sm font-semibold text-gray-900">
+                    {t("dashboard.noCompletedDeals")}
+                  </h4>
+                  <p className="mt-1 text-xs text-gray-500 max-w-sm mx-auto">
+                    {t("dashboard.noCompletedDealsDesc")}
+                  </p>
+                  <div className="mt-4">
+                    <Link
+                      to="/opportunities"
+                      onClick={closeStatModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-2xs"
+                    >
+                      <TrendingUp size={14} />
+                      {t("dashboard.findBuyersOpp")}
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {completedDeals.map((deal, idx) => {
+                    const statusVal = deal.status?.toLowerCase() || "completed";
+                    const isDelivery = ["in_delivery", "in_transit", "dispatched"].includes(statusVal);
+                    const isConfirmed = ["active", "confirmed", "accepted"].includes(statusVal);
+
+                    const statusVariant = isDelivery ? "purple" : isConfirmed ? "emerald" : "blue";
+                    const statusLabel = isDelivery ? t("dashboard.inTransitDelivery") : isConfirmed ? t("dashboard.dealConfirmed") : translateStatus(statusVal, t);
+
+                    return (
+                      <div
+                        key={deal.id || idx}
+                        className="bg-white border border-gray-200/90 hover:border-gray-300 rounded-xl p-4 transition-all shadow-2xs"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <CropImage
+                              crop={deal.crop_name}
+                              size="card"
+                              className="rounded-lg shadow-2xs shrink-0 border border-gray-100"
+                            />
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h4 className="font-bold text-gray-900 text-base">
+                                  {translateCrop(deal.crop_name, t)}
+                                </h4>
+                                {deal.quality_grade && (
+                                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                    {translateGrade(deal.quality_grade, t)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-600 mt-0.5">
+                                Buyer: <strong className="text-gray-900">{deal.buyer_name || (deal.isContract ? "Verified Enterprise Buyer" : "Private Buyer")}</strong>
+                              </p>
+                            </div>
+                          </div>
+
+                          <Badge variant={statusVariant} size="xs" dot className="capitalize shrink-0">
+                            {statusLabel}
+                          </Badge>
+                        </div>
+
+                        <div className="mt-3.5 pt-3 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                          <div>
+                            <span className="text-gray-500 block">{t("common.quantity")}</span>
+                            <span className="font-semibold text-gray-900">
+                              {deal.quantity} {translateUnit(deal.unit || "kg", t)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 block">{t("dashboard.agreedPrice")}</span>
+                            <span className="font-semibold text-emerald-700">
+                              ₹{Number(deal.agreed_price || deal.expected_price || 0).toLocaleString()} / {translateUnit(deal.unit || "kg", t)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 block">{t("dashboard.totalValue")}</span>
+                            <span className="font-bold text-gray-900">
+                              ₹{Number(deal.total_amount || (deal.agreed_price ? deal.agreed_price * deal.quantity : 0)).toLocaleString()}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 block">{t("dashboard.deliveryRequired")}</span>
+                            <span className="font-medium text-gray-700 truncate block" title={deal.delivery_location || "Mandi Gate"}>
+                              {deal.required_by ? new Date(deal.required_by).toLocaleDateString() : deal.delivery_location || "Standard Delivery"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-gray-50 flex items-center justify-between text-xs">
+                          <span className="text-gray-400">
+                            Ref #{deal.id ? `DEAL-${deal.id}` : `TX-${idx + 1}`}
+                          </span>
+                          <Link
+                            to="/transactions"
+                            onClick={closeStatModal}
+                            className="text-emerald-600 hover:text-emerald-700 font-semibold inline-flex items-center gap-1 hover:underline"
+                          >
+                            {t("dashboard.viewContractPayment")}
+                            <ArrowUpRight size={13} />
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Modal Footer */}
+          <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={closeStatModal}
+              className="text-gray-600 border-gray-300 hover:bg-gray-100"
+            >
+              {t("common.close")}
+            </Button>
+
+            {statModal.type === "sold" ? (
+              <Link to="/transactions" onClick={closeStatModal}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  icon={ReceiptText}
+                >
+                  {t("dashboard.goToTransactions")}
+                </Button>
+              </Link>
+            ) : (
+              <Link to="/sell?action=new" state={{ newCrop: true }} onClick={closeStatModal}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  icon={ShoppingBasket}
+                >
+                  {t("dashboard.listProduceLot")}
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

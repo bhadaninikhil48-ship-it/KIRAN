@@ -1,5 +1,6 @@
 import { useState, useContext } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { AuthContext } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 
 export function Login() {
+  const { t } = useTranslation();
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,11 +102,11 @@ export function Login() {
                   size={14}
                   className="transition-transform group-hover:-translate-x-0.5"
                 />
-                <span>Back to KIRAN</span>
+                <span>{t("common.back", "Back to KIRAN")}</span>
               </Link>
 
               <Badge variant="emerald" dot size="sm">
-                Secure Platform
+                SIH 2026
               </Badge>
             </div>
 
@@ -119,10 +121,10 @@ export function Login() {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-950 tracking-tight">
-                  Welcome Back
+                  {t("auth.sign_in_title", "Welcome Back")}
                 </h1>
                 <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-                  Sign in to access your KIRAN agricultural exchange dashboard.
+                  {t("auth.sign_in_subtitle", "Sign in to access your KIRAN agricultural exchange dashboard.")}
                 </p>
               </div>
             </div>
@@ -154,7 +156,7 @@ export function Login() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Email Address
+                  {t("auth.email_or_phone", "Email Address")}
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
@@ -174,7 +176,7 @@ export function Login() {
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Password
+                  {t("auth.password", "Password")}
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
@@ -207,19 +209,19 @@ export function Login() {
                 className="w-full mt-2 font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-xs hover:shadow transition-all"
                 icon={ArrowRight}
               >
-                Sign In to KIRAN
+                {loading ? t("auth.logging_in", "Signing In...") : t("auth.sign_in", "Sign In")}
               </Button>
             </form>
 
             {/* Bottom Link to Register */}
             <div className="mt-6 pt-5 border-t border-gray-100 text-center">
               <p className="text-xs sm:text-sm text-gray-500">
-                Don't have an account on KIRAN?{" "}
+                {t("auth.dont_have_account", "Don't have an account?")}{" "}
                 <Link
                   to="/register"
                   className="text-emerald-700 font-bold hover:text-emerald-900 hover:underline transition-colors"
                 >
-                  Create an account
+                  {t("auth.register", "Create an account")}
                 </Link>
               </p>
             </div>

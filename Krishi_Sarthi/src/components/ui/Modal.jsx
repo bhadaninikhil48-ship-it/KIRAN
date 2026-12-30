@@ -13,40 +13,53 @@ export function Modal({
 }) {
   const overlayRef = useRef(null);
   const contentRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  // Keep latest onClose reference without re-running open/close animation effect
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current?.();
     };
     document.addEventListener("keydown", handleKeyDown);
 
-    // GSAP entrance animation
+    const overlayEl = overlayRef.current;
+    const contentEl = contentRef.current;
+
+    // GSAP entrance animation runs ONLY when modal transitions from closed -> open
     if (!isReducedMotion()) {
-      if (overlayRef.current) {
+      if (overlayEl) {
+        gsap.killTweensOf(overlayEl);
         gsap.fromTo(
-          overlayRef.current,
+          overlayEl,
           { opacity: 0 },
-          { opacity: 1, duration: 0.25, ease: "power2.out" }
+          { opacity: 1, duration: 0.2, ease: "power2.out", clearProps: "opacity" }
         );
       }
-      if (contentRef.current) {
+      if (contentEl) {
+        gsap.killTweensOf(contentEl);
         gsap.fromTo(
-          contentRef.current,
-          { opacity: 0, scale: 0.95, y: 15 },
-          { opacity: 1, scale: 1, y: 0, duration: 0.3, ease: "power2.out" }
+          contentEl,
+          { opacity: 0, scale: 0.96, y: 12 },
+          { opacity: 1, scale: 1, y: 0, duration: 0.24, ease: "power2.out", clearProps: "transform,opacity" }
         );
       }
     }
 
-    // Prevent body scroll
+    // Prevent body scroll while open
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      if (overlayEl) gsap.killTweensOf(overlayEl);
+      if (contentEl) gsap.killTweensOf(contentEl);
       document.body.style.overflow = "";
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -60,7 +73,7 @@ export function Modal({
       <div
         ref={overlayRef}
         onClick={onClose}
-        className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs"
       />
 
       {/* Modal Dialog Content */}

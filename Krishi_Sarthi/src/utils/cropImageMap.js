@@ -198,7 +198,7 @@ export const CROP_IMAGE_REGISTRY = {
     "fallbackEmoji": "\ud83c\udf3e"
   },
   "Wheat": {
-    "url": "https://media.istockphoto.com/id/1695187675/photo/wheat-seeds-image-with-selective-focus.jpg?s=2048x2048&w=is&k=20&c=yy1Eu3BEPcogcsw3j8tghtYbV3i5JjqNo6DLfa9wlj8=",
+    "url": "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1yZWxhdGVkfDJ8fHxlbnwwfHx8fHw%3D",
     "alt": "Natural fresh Wheat produce",
     "category": "Cereals",
     "color": "amber",
@@ -1787,7 +1787,7 @@ export const CROP_IMAGE_REGISTRY = {
     "fallbackEmoji": "\ud83c\udf31"
   },
   "Paddy": {
-    "url": "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=400&q=80",
+    "url": "https://images.unsplash.com/photo-1651981350249-6173caeeb660?q=80&w=687&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=NHwxMjA3fDA%3D",
     "alt": "Natural fresh Paddy crop",
     "category": "Cereals",
     "color": "amber",
@@ -1955,6 +1955,14 @@ const DEFAULT_CROP_PHOTO = {
  * Resolves any crop or commodity name to its natural photograph and metadata
  */
 export function getCropImage(cropName) {
+  // Check explicit Paddy entry before alias normalization maps "paddy" -> "Rice"
+  if (cropName && typeof cropName === "string") {
+    const cleaned = cropName.trim().replace(/\s*\([^)]*\)/g, "").trim().toLowerCase();
+    if (cleaned === "paddy" && CROP_IMAGE_REGISTRY["Paddy"]) {
+      return CROP_IMAGE_REGISTRY["Paddy"];
+    }
+  }
+
   const normalized = normalizeCropName(cropName);
 
   if (CROP_IMAGE_REGISTRY[normalized]) {

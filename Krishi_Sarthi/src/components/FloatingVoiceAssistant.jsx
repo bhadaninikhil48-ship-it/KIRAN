@@ -1,17 +1,34 @@
 import { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Mic, X, Volume2, Sparkles, AlertCircle } from "lucide-react";
 import { api } from "../services/api";
+import { translateCrop, translateMarket } from "../utils/translationHelpers";
 
 export function FloatingVoiceAssistant() {
+  const { t, i18n } = useTranslation();
+  const currentAppLang = i18n.language || "en";
+  const defaultSpeechLang = currentAppLang.startsWith("mr")
+    ? "mr-IN"
+    : currentAppLang.startsWith("hi")
+    ? "hi-IN"
+    : "en-IN";
+
   const [isOpen, setIsOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [language, setLanguage] = useState("hi-IN");
+  const [language, setLanguage] = useState(defaultSpeechLang);
   const [voiceStatus, setVoiceStatus] = useState("Ready");
   const [voiceTranscript, setVoiceTranscript] = useState("");
   const [voiceResponse, setVoiceResponse] = useState("");
   const [marketPrices, setMarketPrices] = useState([]);
   const recognitionRef = useRef(null);
   const panelRef = useRef(null);
+
+  // Sync assistant speech language when app language changes
+  useEffect(() => {
+    if (currentAppLang.startsWith("mr")) setLanguage("mr-IN");
+    else if (currentAppLang.startsWith("hi")) setLanguage("hi-IN");
+    else setLanguage("en-IN");
+  }, [currentAppLang]);
 
   // Load live APMC prices to match crop queries accurately
   useEffect(() => {
@@ -67,25 +84,35 @@ export function FloatingVoiceAssistant() {
     }
 
     let message = "";
+    const langCode = language === "hi-IN" ? "hi" : language === "mr-IN" ? "mr" : "en";
     if (matchedPrice) {
       const modal = Number(matchedPrice.modal_price).toLocaleString();
       const unit = matchedPrice.arrival_unit || "quintal";
-      const mandi = matchedPrice.market_name;
+      const mandi = translateMarket(matchedPrice.market_name, langCode);
+      const crop = translateCrop(matchedPrice.crop_name, langCode);
       if (language === "hi-IN") {
-        message = `${matchedPrice.crop_name} का आज का मॉडल भाव ₹${modal} प्रति ${unit} है, ${mandi} मंडी में।`;
+        message = `${crop} का आज का मॉडल भाव ₹${modal} प्रति ${unit} है, ${mandi} मंडी में।`;
+      } else if (language === "mr-IN") {
+        message = `${crop} चा आजचा मॉडेल भाव ₹${modal} प्रति ${unit} आहे, ${mandi} बाजार समितीत।`;
       } else {
-        message = `Today's ${matchedPrice.crop_name} modal price is ₹${modal} per ${unit} at ${mandi} mandi.`;
+        message = `Today's ${crop} modal price is ₹${modal} per ${unit} at ${mandi} mandi.`;
       }
     } else if (marketPrices.length > 0) {
       const sample = marketPrices[0];
+      const sampleMandi = translateMarket(sample.market_name, langCode);
+      const sampleCrop = translateCrop(sample.crop_name, langCode);
       if (language === "hi-IN") {
-        message = `उपलब्ध मंडी भाव: ${sample.crop_name} ₹${Number(sample.modal_price).toLocaleString()} प्रति क्विंटल (${sample.market_name})। आप टमाटर, आलू, प्याज या गेहूं का भाव पूछ सकते हैं।`;
+        message = `उपलब्ध मंडी भाव: ${sampleCrop} ₹${Number(sample.modal_price).toLocaleString()} प्रति क्विंटल (${sampleMandi})। आप टमाटर, आलू, प्याज या गेहूं का भाव पूछ सकते हैं।`;
+      } else if (language === "mr-IN") {
+        message = `उपलब्ध बाजार भाव: ${sampleCrop} ₹${Number(sample.modal_price).toLocaleString()} प्रति क्विंटल (${sampleMandi})। तुम्ही टोमॅटो, बटाटा, कांदा किंवा गव्हाचा भाव विचारू शकता।`;
       } else {
-        message = `Available live price in ${sample.market_name}: ${sample.crop_name} at ₹${Number(sample.modal_price).toLocaleString()}/quintal. You can ask for Tomato, Potato, Onion, or Wheat rates.`;
+        message = `Available live price in ${sampleMandi}: ${sampleCrop} at ₹${Number(sample.modal_price).toLocaleString()}/quintal. You can ask for Tomato, Potato, Onion, or Wheat rates.`;
       }
     } else {
       if (language === "hi-IN") {
         message = `सुनाई दिया: "${rawText}"। कृपया टमाटर, आलू, प्याज या गेहूं का लाइव मंडी भाव पूछें।`;
+      } else if (language === "mr-IN") {
+        message = `ऐकू आले: "${rawText}"। कृपया टोमॅटो, बटाटा, कांदा किंवा गव्हाचा थेट बाजार भाव विचारा।`;
       } else {
         message = `Heard: "${rawText}". Please ask for current Mandi rates of Tomato, Potato, Onion, or Wheat.`;
       }
@@ -100,7 +127,7 @@ export function FloatingVoiceAssistant() {
       window.SpeechRecognition || window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert("Voice recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge.");
+      alert(t("voice.speech_not_supported", "Voice recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge."));
       return;
     }
 
@@ -145,6 +172,8 @@ export function FloatingVoiceAssistant() {
         setVoiceResponse(
           language === "hi-IN"
             ? "आवाज़ स्पष्ट नहीं सुनाई दी। कृपया दोबारा प्रयास करें।"
+            : language === "mr-IN"
+            ? "आवाज स्पष्ट ऐकू आला नाही. कृपया पुन्हा प्रयत्न करा."
             : "Could not clearly understand your voice. Please try again."
         );
       }
@@ -170,6 +199,12 @@ export function FloatingVoiceAssistant() {
     processQuery(query);
   };
 
+  const sampleChips = language === "hi-IN"
+    ? ["टमाटर का भाव", "गेहूं का भाव", "प्याज का रेट", "आलू मंडी भाव"]
+    : language === "mr-IN"
+    ? ["टोमॅटोचा भाव", "गव्हाचा दर", "कांद्याचा भाव", "बटाटा बाजार भाव"]
+    : ["Tomato APMC rate", "Wheat price", "Onion rate", "Potato price"];
+
   return (
     <>
       {/* Global Floating Voice Assistant Access Button (Fixed at bottom-right of viewport) */}
@@ -178,7 +213,7 @@ export function FloatingVoiceAssistant() {
         {!isOpen && (
           <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-xs transition-opacity pointer-events-none">
             <Sparkles size={13} className="text-emerald-400" />
-            <span>Voice Assistant</span>
+            <span>{t("voice.title", "Voice Assistant")}</span>
           </span>
         )}
 
@@ -236,10 +271,10 @@ export function FloatingVoiceAssistant() {
               </div>
               <div>
                 <h3 className="text-xs sm:text-sm font-bold leading-none">
-                  KIRAN Voice Assistant
+                  {t("voice.title", "KIRAN Voice Assistant")}
                 </h3>
                 <span className="text-[10px] text-emerald-200">
-                  {language === "hi-IN" ? "मल्टीलिंगुअल आवाज़ सहायक" : "Speech Intelligence"}
+                  {t("voice.subtitle", "Speech Intelligence")}
                 </span>
               </div>
             </div>
@@ -256,7 +291,13 @@ export function FloatingVoiceAssistant() {
                     : "bg-white/20 text-white"
                 }`}
               >
-                {voiceStatus}
+                {voiceStatus === "Listening..."
+                  ? t("voice.listening", "Listening...")
+                  : voiceStatus === "Processing..."
+                  ? t("voice.processing", "Processing...")
+                  : voiceStatus === "Response Ready"
+                  ? t("voice.response_ready", "Response Ready")
+                  : t("voice.ready", "Ready")}
               </span>
 
               <button
@@ -273,29 +314,42 @@ export function FloatingVoiceAssistant() {
           <div className="p-4 space-y-3.5">
             {/* Language Selector */}
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="text-xs font-semibold text-gray-600">Language / भाषा:</span>
+              <span className="text-xs font-semibold text-gray-600">
+                {t("voice.language_label", "Language / भाषा:")}
+              </span>
               <div className="flex items-center gap-1 bg-gray-100 p-0.5 rounded-lg border border-gray-200">
                 <button
                   type="button"
                   onClick={() => setLanguage("hi-IN")}
-                  className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+                  className={`px-2 py-1 text-xs rounded-md font-medium transition-all ${
                     language === "hi-IN"
                       ? "bg-white text-emerald-700 shadow-2xs font-bold"
                       : "text-gray-600 hover:text-gray-900"
                   }`}
                 >
-                  हिंदी (Hindi)
+                  हिंदी
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage("mr-IN")}
+                  className={`px-2 py-1 text-xs rounded-md font-medium transition-all ${
+                    language === "mr-IN"
+                      ? "bg-white text-emerald-700 shadow-2xs font-bold"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  मराठी
                 </button>
                 <button
                   type="button"
                   onClick={() => setLanguage("en-IN")}
-                  className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+                  className={`px-2 py-1 text-xs rounded-md font-medium transition-all ${
                     language === "en-IN"
                       ? "bg-white text-emerald-700 shadow-2xs font-bold"
                       : "text-gray-600 hover:text-gray-900"
                   }`}
                 >
-                  English
+                  EN
                 </button>
               </div>
             </div>
@@ -316,12 +370,8 @@ export function FloatingVoiceAssistant() {
               </button>
               <p className="text-xs text-gray-500 mt-2 font-medium text-center">
                 {isListening
-                  ? language === "hi-IN"
-                    ? "सुन रहे हैं... फसल का नाम बोलें"
-                    : "Listening... Speak crop name now"
-                  : language === "hi-IN"
-                  ? "माइक दबाकर बोलें"
-                  : "Tap mic & speak your query"}
+                  ? t("voice.listening", "Listening... Speak crop name now")
+                  : t("voice.tap_to_speak", "Tap mic & speak your query")}
               </p>
             </div>
 
@@ -331,7 +381,7 @@ export function FloatingVoiceAssistant() {
                 {voiceTranscript && (
                   <div className="flex items-start gap-1.5 text-gray-600">
                     <span className="font-semibold text-gray-800 shrink-0">
-                      {language === "hi-IN" ? "आपने पूछा:" : "You asked:"}
+                      {t("voice.you_asked", "You asked:")}
                     </span>
                     <span className="italic truncate">"{voiceTranscript}"</span>
                   </div>
@@ -349,13 +399,10 @@ export function FloatingVoiceAssistant() {
             {/* Quick Sample Queries */}
             <div className="pt-2 border-t border-gray-100">
               <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block mb-1.5">
-                {language === "hi-IN" ? "त्वरित प्रश्न (Quick Questions):" : "Suggested Queries:"}
+                {t("voice.suggested_queries", "Suggested Queries:")}
               </span>
               <div className="flex items-center gap-1.5 flex-wrap">
-                {(language === "hi-IN"
-                  ? ["टमाटर का भाव", "गेहूं का भाव", "प्याज का रेट", "आलू मंडी भाव"]
-                  : ["Tomato APMC rate", "Wheat price", "Onion rate", "Potato price"]
-                ).map((q) => (
+                {sampleChips.map((q) => (
                   <button
                     key={q}
                     type="button"

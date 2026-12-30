@@ -1,4 +1,5 @@
 import db from "../config/db.js";
+import { lookupMsp, convertMspToUnit } from "../services/mspService.js";
 
 /**
  * Submit a negotiation counter-offer / message on a pending marketplace offer.
@@ -31,7 +32,10 @@ export const createNegotiation = async (req, res) => {
                 offers.fpo_lot_id,
                 offers.offer_price,
                 offers.quantity,
-                buyer_requirements.buyer_id
+                buyer_requirements.buyer_id,
+                buyer_requirements.crop_name,
+                buyer_requirements.quality_grade,
+                buyer_requirements.unit
              FROM offers
              INNER JOIN buyer_requirements
                 ON offers.requirement_id = buyer_requirements.id
@@ -112,6 +116,36 @@ export const createNegotiation = async (req, res) => {
                 if (numQuantity > lotTotal + 0.001) {
                     return res.status(400).json({
                         message: `Negotiated quantity (${numQuantity}) cannot exceed the FPO lot's total quantity (${lotTotal} ${lotRows[0].unit})`
+                    });
+                }
+            }
+        }
+
+        // MSP Protection Check for Farmer / FPO Seller Counter-Offers
+        if (senderRole === "farmer" || senderRole === "fpo") {
+            const mspRes = await lookupMsp({ crop: offer.crop_name, gradeVariant: offer.quality_grade });
+            if (mspRes.found && mspRes.mspPerQuintal != null) {
+                const targetUnit = offer.unit || "quintal";
+                const mspQtl = Number(mspRes.mspPerQuintal);
+                const isPerKg = (targetUnit === "kg" && numPrice < 100);
+                const threshold = isPerKg ? parseFloat((mspQtl / 100).toFixed(2)) : mspQtl;
+                const effectiveUnit = isPerKg ? "kg" : "quintal";
+                if (numPrice < threshold && req.body.confirm_below_msp !== true) {
+                    return res.status(409).json({
+                        message: `Your counter-offer price (₹${numPrice}/${effectiveUnit}) is below the official MSP of ₹${threshold}/${effectiveUnit}. Confirmation required to proceed.`,
+                        mspWarning: true,
+                        mspData: {
+                            crop: offer.crop_name,
+                            farmerPrice: numPrice,
+                            officialMsp: threshold,
+                            officialMspPerQuintal: mspQtl,
+                            unit: effectiveUnit,
+                            difference: parseFloat((threshold - numPrice).toFixed(2)),
+                            officialCropName: mspRes.officialCropName,
+                            gradeVariant: mspRes.gradeVariant,
+                            season: mspRes.season,
+                            marketingYear: mspRes.marketingYear
+                        }
                     });
                 }
             }
@@ -230,17 +264,19 @@ export const getNegotiationHistory = async (req, res) => {
 
         const [negotiations] = await db.query(
             `SELECT
-                id,
-                offer_id,
-                sender_id,
-                sender_role,
-                price,
-                quantity,
-                message,
-                created_at
+                offer_negotiations.id,
+                offer_negotiations.offer_id,
+                offer_negotiations.sender_id,
+                offer_negotiations.sender_role,
+                offer_negotiations.price,
+                offer_negotiations.quantity,
+                offer_negotiations.message,
+                offer_negotiations.created_at,
+                users.name AS sender_name
              FROM offer_negotiations
-             WHERE offer_id = ?
-             ORDER BY created_at ASC, id ASC`,
+             LEFT JOIN users ON offer_negotiations.sender_id = users.id
+             WHERE offer_negotiations.offer_id = ?
+             ORDER BY offer_negotiations.created_at ASC, offer_negotiations.id ASC`,
             [offerId]
         );
 

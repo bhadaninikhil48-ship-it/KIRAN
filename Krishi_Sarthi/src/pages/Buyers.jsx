@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
   Search,
@@ -11,6 +12,7 @@ import {
   Send,
   Users,
   Truck,
+  ShieldCheck,
 } from "lucide-react";
 import { Card } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
@@ -27,9 +29,19 @@ import { api } from "../services/api";
 import { AuthContext } from "../context/AuthContext";
 import { BuyerProfileModal, resolveBuyerProfile } from "../components/BuyerProfileModal";
 import { BuyerOfferDetailsModal } from "../components/BuyerOfferDetailsModal";
-import { calculateTransitDistance } from "../utils/distanceCalculator";
+import { MspAlertModal } from "../components/MspAlertModal";
+import { checkMspThreshold } from "../utils/mspClient";
+import {
+  translateCrop,
+  translateUnit,
+  translateGrade,
+  translateDistrict,
+  translateState,
+  translateLocation,
+} from "../utils/translationHelpers";
 
 export function Buyers() {
+  const { t } = useTranslation();
   const { user } = useContext(AuthContext);
 
   const farmerOrigin =
@@ -43,7 +55,7 @@ export function Buyers() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [cropFilter, setCropFilter] = useState("All");
-  const [sortBy, setSortBy] = useState("priceDesc");
+  const [sortBy, setSortBy] = useState("netRealizationDesc");
 
   // Offer modal states
   const [selectedBuyer, setSelectedBuyer] = useState(null);
@@ -64,7 +76,16 @@ export function Buyers() {
   const [selectedOfferForDetails, setSelectedOfferForDetails] = useState(null);
   const [offerDetailsModalOpen, setOfferDetailsModalOpen] = useState(false);
 
+  // MSP Advisory Alert Modal State
+  const [mspAlertModal, setMspAlertModal] = useState({
+    isOpen: false,
+    mspData: null,
+    actionType: "default",
+    onProceed: null,
+  });
+
   const containerRef = useRef(null);
+  const hasAnimatedRef = useRef(false);
 
   // Fetch real open buyer requirements
   const fetchBuyerRequirements = async () => {
@@ -84,12 +105,13 @@ export function Buyers() {
   }, []);
 
   useEffect(() => {
-    if (containerRef.current && !loading) {
+    if (containerRef.current && !loading && !hasAnimatedRef.current) {
+      hasAnimatedRef.current = true;
       animateStagger(containerRef.current.querySelectorAll(".buyer-card-anim"), {
         delay: 0.05,
       });
     }
-  }, [loading, searchQuery, cropFilter, sortBy]);
+  }, [loading]);
 
   // Common crops first for better UX.
   // All 250 options are hardcoded for now; this can be made API/DB driven later.
@@ -348,6 +370,29 @@ export function Buyers() {
 
   const uniqueCrops = ["All", ...cropOptions.map((crop) => crop.value)];
 
+  const formatNeedByDate = (dateStr) => {
+    if (!dateStr) return "Prompt Dispatch";
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr.split("T")[0];
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    } catch {
+      return dateStr.split("T")[0];
+    }
+  };
+
+  const formatCardDistance = (b) => {
+    if (b.distance_text) {
+      return b.distance_text.includes("📍")
+        ? b.distance_text
+        : `📍 ${b.distance_text}`;
+    }
+    if (b.distance_km != null && !isNaN(b.distance_km)) {
+      return `📍 ~${Math.round(b.distance_km)} km away`;
+    }
+    return "📍 Distance unavailable";
+  };
+
   const filteredBuyers = useMemo(() => {
     return buyers
       .filter((b) => {
@@ -363,7 +408,38 @@ export function Buyers() {
 
         return matchesSearch && matchesCrop;
       })
+      .map((b) => {
+        const requiredVolume = Number(b.quantity || 0);
+        const offerPrice = Number(b.max_price || 0);
+        const grossValue = Math.round(requiredVolume * offerPrice);
+        const distanceKm =
+          b.distance_km != null && !isNaN(b.distance_km) ? Number(b.distance_km) : null;
+        const logisticsCost = distanceKm != null ? Math.round(distanceKm * 30) : 0;
+        const netRealization = grossValue - logisticsCost;
+
+        return {
+          ...b,
+          grossValue,
+          logisticsCost,
+          netRealization,
+        };
+      })
       .sort((a, b) => {
+        if (sortBy === "netRealizationDesc") {
+          if (b.netRealization !== a.netRealization) {
+            return b.netRealization - a.netRealization;
+          }
+          // Tie-breaker 1: Shorter distance
+          const distA = a.distance_km != null && !isNaN(a.distance_km) ? Number(a.distance_km) : Infinity;
+          const distB = b.distance_km != null && !isNaN(b.distance_km) ? Number(b.distance_km) : Infinity;
+          if (distA !== distB) {
+            return distA - distB;
+          }
+          // Tie-breaker 2: Higher verified rating if exists
+          const ratingA = Number(a.rating || a.buyer_rating || 0);
+          const ratingB = Number(b.rating || b.buyer_rating || 0);
+          return ratingB - ratingA;
+        }
         if (sortBy === "priceDesc") {
           return Number(b.max_price || 0) - Number(a.max_price || 0);
         }
@@ -394,13 +470,12 @@ export function Buyers() {
     setSelectedBuyer(buyerReq);
     setOfferPrice(buyerReq.max_price || "");
     setOfferQuantity(buyerReq.quantity || "");
-    setOfferMessage(`I have Grade A ${buyerReq.crop_name} ready for prompt dispatch.`);
+    setOfferMessage(`I have Grade A ${translateCrop(buyerReq.crop_name, t)} ready for prompt dispatch.`);
     setOfferError("");
     setOfferModalOpen(true);
   };
 
-  const handleSendOfferSubmit = async (e) => {
-    e.preventDefault();
+  const executeSendOfferSubmit = async (confirmBelowMsp = false) => {
     if (!selectedBuyer) return;
 
     setSubmittingOffer(true);
@@ -412,6 +487,7 @@ export function Buyers() {
         offer_price: Number(offerPrice),
         quantity: Number(offerQuantity),
         message: offerMessage,
+        confirm_below_msp: confirmBelowMsp,
       };
 
       const res = await api.post("/api/offers", payload);
@@ -424,13 +500,50 @@ export function Buyers() {
         unit: selectedBuyer.unit,
       });
 
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
       setOfferModalOpen(false);
       setSuccessModalOpen(true);
     } catch (err) {
-      setOfferError(err.message || "Failed to submit commercial offer to buyer");
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "default",
+          onProceed: () => executeSendOfferSubmit(true),
+        });
+      } else {
+        setOfferError(err.message || "Failed to submit commercial offer to buyer");
+      }
     } finally {
       setSubmittingOffer(false);
     }
+  };
+
+  const handleSendOfferSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedBuyer) return;
+
+    // Check MSP before submitting offer to buyer
+    const check = await checkMspThreshold({
+      crop: selectedBuyer.crop_name,
+      price: Number(offerPrice),
+      unit: selectedBuyer.unit || "quintal",
+      grade: selectedBuyer.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "default",
+        onProceed: () => executeSendOfferSubmit(true),
+      });
+      return;
+    }
+
+    await executeSendOfferSubmit(false);
   };
 
   return (
@@ -439,15 +552,15 @@ export function Buyers() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-            Find & Match Buyers
+            {t("buyers.title")}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Discover verified open procurement requirements posted by institutional buyers and wholesale traders.
+            {t("buyers.subtitle")}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="emerald">
-            {buyers.length} Active Direct Requirements
+            {buyers.length} {t("buyers.activeRequirements")}
           </Badge>
         </div>
       </div>
@@ -456,7 +569,7 @@ export function Buyers() {
       <Card className="p-3 sm:p-4 border-gray-200/90">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <Input
-            placeholder="Search buyer name, crop, or district..."
+            placeholder={t("buyers.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             icon={Search}
@@ -467,13 +580,20 @@ export function Buyers() {
             value={cropFilter}
             onChange={(e) => setCropFilter(e.target.value)}
           >
-            <option value="All">Filter by All Crops</option>
+            <option value="All">{t("buyers.filterAllCrops")}</option>
 
-            {cropOptions.map((crop) => (
-              <option key={crop.value} value={crop.value}>
-                {crop.label}
-              </option>
-            ))}
+            {cropOptions.map((crop) => {
+              const localizedName = translateCrop(crop.value, t);
+              const displayLabel =
+                localizedName && localizedName !== crop.value
+                  ? `${localizedName} (${crop.value})`
+                  : crop.value;
+              return (
+                <option key={crop.value} value={crop.value}>
+                  {displayLabel}
+                </option>
+              );
+            })}
           </Select>
 
           <Select
@@ -481,9 +601,10 @@ export function Buyers() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="priceDesc">Sort: Highest Offered Rate</option>
-            <option value="priceAsc">Sort: Lowest Offered Rate</option>
-            <option value="qtyDesc">Sort: Highest Required Volume</option>
+            <option value="netRealizationDesc">{t("buyers.sortNetRealization", "Highest Net Realization (Recommended)")}</option>
+            <option value="priceDesc">{t("buyers.sortHighestRate")}</option>
+            <option value="priceAsc">{t("buyers.sortLowestRate")}</option>
+            <option value="qtyDesc">{t("buyers.sortHighestVolume")}</option>
           </Select>
         </div>
       </Card>
@@ -491,12 +612,12 @@ export function Buyers() {
       {/* Results Section */}
       {loading ? (
         <div className="min-h-[40vh] flex items-center justify-center">
-          <LoadingState message="Fetching active institutional buyer requirements..." />
+          <LoadingState message={t("buyers.fetchingRequirements")} />
         </div>
       ) : filteredBuyers.length === 0 ? (
         <EmptyState
-          title="No Matching Buyer Requirements Found"
-          description="There are currently no open buyer requirements matching your search filters. Prospective buyers will reach out once you list your produce."
+          title={t("buyers.noRequirementsFound")}
+          description={t("buyers.noRequirementsDesc")}
           icon={Users}
         />
       ) : (
@@ -504,7 +625,6 @@ export function Buyers() {
           {filteredBuyers.map((b) => {
             const profile = resolveBuyerProfile(b);
             const buyerLoc = b.location || profile.location || "Delivery Point on Request";
-            const transitInfo = calculateTransitDistance(farmerOrigin, buyerLoc);
             const ceilingRate = b.max_price ? `₹${Number(b.max_price).toLocaleString()}` : "Open";
 
             return (
@@ -512,8 +632,8 @@ export function Buyers() {
                 key={b.id}
                 className="buyer-card-anim border-gray-200/90 hover:border-emerald-400/80 p-5 sm:p-6 transition-all hover:shadow-md bg-white rounded-2xl flex flex-col justify-between space-y-4"
               >
-                {/* Top Section: Buyer Identity (Left) & Clickable Ceiling Rate (Right) */}
-                <div className="flex items-start justify-between gap-4">
+                {/* 1. Top Section: Buyer Identity (Left) & Offer Rate (Right) */}
+                <div className="flex items-start justify-between gap-3">
                   {/* Clickable Buyer Identity */}
                   <div
                     onClick={(e) => handleOpenBuyerProfile(b, e)}
@@ -533,42 +653,33 @@ export function Buyers() {
                         name={profile.name}
                         src={profile.avatar}
                         role="buyer"
-                        size="lg"
+                        size="md"
                         ring
                         className="ring-blue-500/20 group-hover:ring-emerald-500/60 transition-all shadow-xs"
                       />
                     </div>
 
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-0.5">
+                      <h3 className="font-bold text-gray-900 text-base sm:text-lg group-hover:text-emerald-700 transition-colors truncate">
+                        {profile.name}
+                      </h3>
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-bold text-gray-900 text-base sm:text-lg group-hover:text-emerald-700 transition-colors truncate">
-                          {profile.name}
-                        </h3>
-                        <CheckCircle2
-                          size={16}
-                          className="text-emerald-600 shrink-0"
-                          title="Verified Buyer"
-                        />
-                      </div>
-                      <p className="text-xs sm:text-sm text-gray-500 flex items-center gap-1.5 mt-0.5 truncate">
-                        <MapPin size={14} className="text-emerald-600 shrink-0" />
-                        <span className="truncate">{buyerLoc}</span>
-                      </p>
-                      <div className="flex items-center gap-2 mt-1.5">
-                        <Badge variant="emerald" dot className="text-[11px] py-0.5">
-                          Open Order
-                        </Badge>
-                        <span className="text-[11px] text-gray-400 group-hover:text-emerald-600 transition-colors flex items-center gap-0.5 font-medium">
-                          View Profile <ArrowRight size={10} />
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          ✓ {t("roles.verified_buyer", "Verified Buyer")}
                         </span>
+                        {profile.rating && (
+                          <span className="text-[11px] text-amber-600 font-bold flex items-center gap-0.5">
+                            ★ {profile.rating}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Clickable Ceiling Rate Area */}
+                  {/* Clickable Offer Rate */}
                   <div
                     onClick={(e) => handleOpenOfferDetails(b, e)}
-                    className="cursor-pointer text-right select-none p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200/90 hover:border-emerald-300 transition-all shrink-0 group"
+                    className="cursor-pointer text-right select-none p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200/90 hover:border-emerald-300 transition-all shrink-0 group/offer"
                     title="Click to view full offer breakdown & corridor specs"
                     role="button"
                     tabIndex={0}
@@ -579,101 +690,110 @@ export function Buyers() {
                       }
                     }}
                   >
-                    <span className="text-[10px] sm:text-xs text-gray-500 font-bold block uppercase tracking-wider">
-                      Ceiling Rate
+                    <span className="text-[10px] sm:text-xs text-emerald-800 font-bold block uppercase tracking-wider">
+                      {t("produce.buyer_offer_prefix", "OFFER:")}
                     </span>
                     <div className="flex items-baseline justify-end gap-1">
-                      <span className="text-xl sm:text-2xl font-black text-emerald-700 group-hover:text-emerald-800 transition-colors">
+                      <span className="text-xl sm:text-2xl font-black text-emerald-700 group-hover/offer:text-emerald-800 transition-colors">
                         {ceilingRate}
                       </span>
                       <span className="text-xs text-gray-500 font-medium">
-                        /{b.unit || "qtl"}
+                        /{b.unit === "quintal" || !b.unit ? "q" : translateUnit(b.unit, t)}
                       </span>
                     </div>
-                    <span className="text-[11px] text-emerald-700 font-bold group-hover:underline flex items-center justify-end gap-0.5 mt-0.5">
-                      Offer Details <ArrowRight size={11} />
-                    </span>
                   </div>
                 </div>
 
-                {/* Requirement Specs Grid */}
-                <div className="bg-gray-50/90 border border-gray-100 rounded-xl p-3.5 grid grid-cols-3 gap-2.5 text-xs sm:text-sm items-center">
-                  <div className="flex items-center gap-2.5">
-                    <CropImage
-                      crop={b.crop_name}
-                      size="card"
-                      className="rounded-xl shadow-xs shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <span className="text-gray-400 text-[11px] block font-medium">Crop</span>
-                      <span className="font-bold text-gray-900 truncate text-sm sm:text-base block">
-                        {b.crop_name}
+                {/* 2. Requirement Details Matrix: Location, Need by, Required, Grade */}
+                <div className="bg-gray-50/80 rounded-xl p-3 border border-gray-100 space-y-2 text-xs sm:text-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex items-center gap-1.5 truncate text-gray-600">
+                      <MapPin size={14} className="text-emerald-600 shrink-0" />
+                      <span className="truncate">
+                        Location: <strong className="text-gray-900 font-semibold">{translateLocation(buyerLoc, t)}</strong>
                       </span>
                     </div>
-                  </div>
 
-                  <div>
-                    <span className="text-gray-400 text-[11px] block font-medium">Volume Needed</span>
-                    <span className="font-bold text-gray-900 flex items-center gap-1.5 mt-0.5 text-sm sm:text-base">
-                      <Package size={15} className="text-emerald-600 shrink-0" />
-                      {Number(b.quantity || 0).toLocaleString()} {b.unit || "qtl"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-gray-400 text-[11px] block font-medium">Need By</span>
-                    <span className="font-semibold text-gray-800 flex items-center gap-1.5 mt-0.5 text-xs sm:text-sm truncate">
+                    <div className="flex items-center gap-1.5 truncate text-gray-600">
                       <Calendar size={14} className="text-blue-600 shrink-0" />
-                      {b.required_by ? b.required_by.split("T")[0] : "Prompt Dispatch"}
+                      <span className="truncate">
+                        Need by: <strong className="text-gray-900 font-semibold">{formatNeedByDate(b.required_by)}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-gray-200/70">
+                    <div className="flex items-center gap-1.5 truncate text-gray-600">
+                      <CropImage crop={b.crop_name} size="xs" className="rounded-md shrink-0" />
+                      <span className="truncate">
+                        Required: <strong className="text-gray-900 font-semibold">
+                          {translateCrop(b.crop_name, t)} • {b.quantity} {translateUnit(b.unit || "quintal", t)}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 truncate text-gray-600">
+                      <ShieldCheck size={14} className="text-gray-400 shrink-0" />
+                      <span className="truncate">
+                        Grade: <strong className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80">{translateGrade(b.quality_grade || "Grade A", t)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. NET REALIZATION BREAKDOWN */}
+                <div className="pt-2 border-t border-gray-200 space-y-2">
+                  <div className="text-[10px] sm:text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                    {t("buyers.netRealizationSection", "NET REALIZATION")}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 text-left">
+                    <div>
+                      <span className="text-xs text-gray-500 font-medium block">
+                        {t("buyers.grossValue", "Gross Value")}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold text-gray-900 block mt-0.5">
+                        ₹{b.grossValue.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-gray-500 font-medium block">
+                        {t("buyers.logisticsCost", "Logistics Cost")}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold text-rose-600 block mt-0.5">
+                        − ₹{b.logisticsCost.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Net Realization Highlight */}
+                  <div className="pt-2 border-t-2 border-dashed border-gray-200 flex items-baseline justify-between bg-emerald-50/80 px-3 py-2 rounded-xl border border-emerald-200/80">
+                    <span className="text-xs sm:text-sm font-bold text-emerald-900">
+                      {t("buyers.netRealizationLabel", "Net Realization:")}
+                    </span>
+                    <span className="text-base sm:text-lg font-black text-emerald-800">
+                      ₹{b.netRealization.toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
 
-                {/* Transit Distance & Quality Grade Specs */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium ${
-                      transitInfo.isEstimable
-                        ? "bg-blue-50/80 text-blue-900 border-blue-200/80"
-                        : "bg-gray-50 text-gray-500 border-gray-200"
-                    }`}
-                    title={transitInfo.note}
-                  >
-                    <Truck
-                      size={14}
-                      className={transitInfo.isEstimable ? "text-blue-600 shrink-0" : "text-gray-400 shrink-0"}
-                    />
-                    <span>
-                      {transitInfo.isEstimable ? (
-                        <>
-                          Transit Corridor: <strong className="font-bold text-blue-950">{transitInfo.formatted}</strong>
-                          {transitInfo.estimatedHours ? ` (${transitInfo.estimatedHours})` : ""}
-                        </>
-                      ) : (
-                        "Transit Corridor: Distance unavailable"
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="text-gray-600 text-xs">
-                    Target Grade: <strong className="text-gray-900 font-semibold">{b.quality_grade || "Any Quality"}</strong>
-                  </div>
-                </div>
-
-                {/* Card Action Button */}
+                {/* 4. Bottom Row: Distance & Send Offer Button */}
                 <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
-                  <span className="text-xs text-gray-500 hidden sm:inline">
-                    Official KIRAN Verified Requirement
-                  </span>
+                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-gray-700 min-w-0">
+                    <Truck size={16} className="text-emerald-700 shrink-0" />
+                    <span className="truncate">
+                      {formatCardDistance(b)}
+                    </span>
+                  </div>
 
                   <Button
                     size="md"
                     variant="primary"
                     onClick={(e) => handleOpenOffer(b, e)}
                     icon={Send}
-                    className="w-full sm:w-auto font-bold shadow-xs hover:shadow-sm"
+                    className="font-bold shadow-xs hover:shadow-sm shrink-0 ml-auto"
                   >
-                    Send Proposal
+                    {t("produce.buyer_card_send_offer", "Send Offer")}
                   </Button>
                 </div>
               </Card>
@@ -687,15 +807,15 @@ export function Buyers() {
         <Modal
           isOpen={offerModalOpen}
           onClose={() => setOfferModalOpen(false)}
-          title={`Submit Offer to ${selectedBuyer.buyer_name || resolveBuyerProfile(selectedBuyer).name || "Buyer"}`}
-          subtitle={`Requirement: ${selectedBuyer.quantity} ${selectedBuyer.unit} of ${selectedBuyer.crop_name}`}
+          title={`${t("buyers.submitOfferTo")} ${selectedBuyer.buyer_name || resolveBuyerProfile(selectedBuyer).name || "Buyer"}`}
+          subtitle={`${t("buyers.procurementDemand")}: ${selectedBuyer.quantity} ${translateUnit(selectedBuyer.unit, t)} of ${translateCrop(selectedBuyer.crop_name, t)}`}
         >
           <div className="flex items-center gap-3 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/80 mb-4">
             <CropImage crop={selectedBuyer.crop_name} size="card" className="rounded-xl shadow-xs shrink-0" />
             <div>
-              <h4 className="font-bold text-gray-900 text-base">{selectedBuyer.crop_name}</h4>
+              <h4 className="font-bold text-gray-900 text-base">{translateCrop(selectedBuyer.crop_name, t)}</h4>
               <p className="text-xs text-gray-600">
-                Procurement Demand: <strong>{selectedBuyer.quantity} {selectedBuyer.unit}</strong> • Ceiling: <strong>₹{selectedBuyer.max_price || "Open"}</strong>
+                {t("buyers.procurementDemand")}: <strong>{selectedBuyer.quantity} {translateUnit(selectedBuyer.unit, t)}</strong> • {t("buyers.ceilingRate")}: <strong>₹{selectedBuyer.max_price || "Open"}</strong>
               </p>
             </div>
           </div>
@@ -710,16 +830,16 @@ export function Buyers() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label={`Your Offer Rate (₹ / ${selectedBuyer.unit})`}
+                label={`${t("buyers.yourOfferRate")} (₹ / ${translateUnit(selectedBuyer.unit, t)})`}
                 type="number"
                 required
                 value={offerPrice}
                 onChange={(e) => setOfferPrice(e.target.value)}
-                helperText={`Buyer maximum: ₹${selectedBuyer.max_price || "Open"}`}
+                helperText={`${t("buyers.buyerMaximum")}: ₹${selectedBuyer.max_price || "Open"}`}
               />
 
               <Input
-                label={`Supply Volume (${selectedBuyer.unit})`}
+                label={`${t("buyers.supplyVolume")} (${translateUnit(selectedBuyer.unit, t)})`}
                 type="number"
                 required
                 value={offerQuantity}
@@ -729,14 +849,14 @@ export function Buyers() {
 
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
-                Note to Buyer
+                {t("buyers.noteToBuyer")}
               </label>
               <textarea
                 rows={3}
                 value={offerMessage}
                 onChange={(e) => setOfferMessage(e.target.value)}
                 className="w-full rounded-lg border border-gray-300 p-2.5 text-sm text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
-                placeholder="Details regarding quality grade, packaging, or dispatch readiness..."
+                placeholder={t("buyers.notePlaceholder")}
               />
             </div>
 
@@ -746,7 +866,7 @@ export function Buyers() {
                 type="button"
                 onClick={() => setOfferModalOpen(false)}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -754,7 +874,7 @@ export function Buyers() {
                 loading={submittingOffer}
                 icon={Send}
               >
-                Submit Offer
+                {t("buyers.sendProposal")}
               </Button>
             </div>
           </form>
@@ -765,8 +885,8 @@ export function Buyers() {
       <Modal
         isOpen={successModalOpen}
         onClose={() => setSuccessModalOpen(false)}
-        title="Commercial Offer Dispatched!"
-        subtitle="Your proposal has been officially registered and forwarded to the buyer."
+        title={t("buyers.offerDispatched")}
+        subtitle={t("buyers.offerDispatchedSubtitle")}
       >
         <div className="space-y-4">
           <div className="h-12 w-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
@@ -778,33 +898,33 @@ export function Buyers() {
               <div className="flex items-center gap-3 pb-2.5 border-b border-gray-200">
                 <CropImage crop={createdOfferData.crop} size="card" className="rounded-xl shadow-xs shrink-0" />
                 <div>
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">Committed Crop</span>
-                  <h4 className="font-bold text-gray-900 text-base">{createdOfferData.crop}</h4>
+                  <span className="text-[10px] font-bold text-gray-400 uppercase">{t("buyers.committedCrop")}</span>
+                  <h4 className="font-bold text-gray-900 text-base">{translateCrop(createdOfferData.crop, t)}</h4>
                 </div>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Offer Tracking ID:</span>
+                <span className="text-gray-500">{t("buyers.offerTrackingId")}</span>
                 <span className="font-bold text-gray-900">#KS-OFFER-{createdOfferData.offerId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Recipient Buyer:</span>
+                <span className="text-gray-500">{t("buyers.recipientBuyer")}</span>
                 <span className="font-semibold text-gray-900">{createdOfferData.buyerName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Offered Volume:</span>
+                <span className="text-gray-500">{t("buyers.offeredVolume")}</span>
                 <span className="font-semibold text-gray-900">
-                  {createdOfferData.quantity} {createdOfferData.unit} of {createdOfferData.crop}
+                  {createdOfferData.quantity} {translateUnit(createdOfferData.unit, t)} {translateCrop(createdOfferData.crop, t)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Offered Rate:</span>
-                <span className="font-bold text-emerald-700">₹{createdOfferData.price} / {createdOfferData.unit}</span>
+                <span className="text-gray-500">{t("buyers.offeredRate")}</span>
+                <span className="font-bold text-emerald-700">₹{createdOfferData.price} / {translateUnit(createdOfferData.unit, t)}</span>
               </div>
             </div>
           )}
 
           <p className="text-xs text-gray-500">
-            You can negotiate counter-offers and monitor acceptance status under My Offers.
+            {t("buyers.negotiateHint")}
           </p>
 
           <div className="flex gap-3 pt-2">
@@ -812,11 +932,11 @@ export function Buyers() {
               className="flex-1"
               onClick={() => setSuccessModalOpen(false)}
             >
-              Done
+              {t("buyers.done")}
             </Button>
             <Link to="/offers" className="flex-1">
               <Button variant="outline" className="w-full">
-                Go to My Offers
+                {t("buyers.goToMyOffers")}
               </Button>
             </Link>
           </div>
@@ -845,6 +965,16 @@ export function Buyers() {
           handleOpenOffer(req);
         }}
         sendActionLabel="Send Proposal"
+      />
+
+      {/* MSP Advisory Alert Modal */}
+      <MspAlertModal
+        isOpen={mspAlertModal.isOpen}
+        onClose={() => setMspAlertModal((prev) => ({ ...prev, isOpen: false }))}
+        onProceed={mspAlertModal.onProceed}
+        mspData={mspAlertModal.mspData}
+        actionType={mspAlertModal.actionType}
+        isSubmitting={submittingOffer}
       />
     </div>
   );

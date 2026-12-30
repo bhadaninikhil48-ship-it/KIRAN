@@ -8,6 +8,7 @@ export const isReducedMotion = () => {
 export const animateFadeIn = (target, options = {}) => {
   if (!target || isReducedMotion()) return;
   const { delay = 0, duration = 0.4, y = 16 } = options;
+  gsap.killTweensOf(target);
   gsap.fromTo(
     target,
     { opacity: 0, y },
@@ -23,8 +24,9 @@ export const animateFadeIn = (target, options = {}) => {
 };
 
 export const animateStagger = (targets, options = {}) => {
-  if (!targets || isReducedMotion()) return;
+  if (!targets || (targets.length !== undefined && targets.length === 0) || isReducedMotion()) return;
   const { delay = 0.05, stagger = 0.08, duration = 0.4, y = 14 } = options;
+  gsap.killTweensOf(targets);
   gsap.fromTo(
     targets,
     { opacity: 0, y },
@@ -61,6 +63,7 @@ export const animateCounter = (targetElement, targetNumber, duration = 1.2) => {
 export const animateReveal = (target, options = {}) => {
   if (!target || isReducedMotion()) return;
   const { duration = 0.35 } = options;
+  gsap.killTweensOf(target);
   gsap.fromTo(
     target,
     { opacity: 0, height: 0, overflow: "hidden" },

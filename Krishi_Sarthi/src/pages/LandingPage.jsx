@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   ShieldCheck,
@@ -26,8 +27,11 @@ import farmerImg from "../assets/landing/farmer.jpg";
 import fpoImg from "../assets/landing/fpo.jpg";
 import buyerImg from "../assets/landing/buyer.jpg";
 import { CropImage } from "../components/ui/CropImage";
+import LanguageSwitcher from "../components/LanguageSwitcher";
+import { translateCrop } from "../utils/translationHelpers";
 
 export function LandingPage() {
+  const { t } = useTranslation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -55,56 +59,56 @@ export function LandingPage() {
   const participants = [
     {
       id: "farmer",
-      title: "Farmers & Producers",
-      roleLabel: "Agricultural Producers",
+      title: t("landing.role_farmer_title", "Farmers & Producers"),
+      roleLabel: t("landing.role_farmer_label", "Agricultural Producers"),
       badgeColor: "bg-emerald-50 text-emerald-800 border-emerald-200",
       accentBorder: "hover:border-emerald-400",
       image: farmerImg,
       imageAlt: "Indian farmer working in an agricultural field with modern equipment",
-      headline: "List harvest produce, discover mandi price trends & receive verified buyer bids directly.",
+      headline: t("landing.role_farmer_headline", "List harvest produce, discover mandi price trends & receive verified buyer bids directly."),
       features: [
-        "Direct produce listings with custom volume and quality grades",
-        "Real-time mandi rate discovery and regional price intelligence",
-        "Direct buyer bids and counter-proposal negotiations",
-        "Legally binding digital contracts with agreed price guarantees",
+        t("landing.role_farmer_f1", "Direct produce listings with custom volume and quality grades"),
+        t("landing.role_farmer_f2", "Real-time mandi rate discovery and regional price intelligence"),
+        t("landing.role_farmer_f3", "Direct buyer bids and counter-proposal negotiations"),
+        t("landing.role_farmer_f4", "Legally binding digital contracts with agreed price guarantees"),
       ],
-      ctaText: "Get Started as Farmer",
+      ctaText: t("landing.role_farmer_cta", "Get Started as Farmer"),
       ctaRole: "farmer",
     },
     {
       id: "fpo",
-      title: "Farmer Producer Organizations",
-      roleLabel: "Cooperatives & Collectives",
+      title: t("landing.role_fpo_title", "Farmer Producer Organizations"),
+      roleLabel: t("landing.role_fpo_label", "Cooperatives & Collectives"),
       badgeColor: "bg-teal-50 text-teal-800 border-teal-200",
       accentBorder: "hover:border-teal-400",
       image: fpoImg,
       imageAlt: "Indian farmers working together as an agricultural cooperative in the field",
-      headline: "Aggregate member harvest supply and connect collective volume directly to institutional buyers.",
+      headline: t("landing.role_fpo_headline", "Aggregate member harvest supply and connect collective volume directly to institutional buyers."),
       features: [
-        "Produce aggregation across member farmers for higher lot volumes",
-        "Strengthened collective bargaining power for premium prices",
-        "Direct access to enterprise & institutional buyer requirements",
-        "Single-window fulfillment and dispatched consignment tracking",
+        t("landing.role_fpo_f1", "Produce aggregation across member farmers for higher lot volumes"),
+        t("landing.role_fpo_f2", "Strengthened collective bargaining power for premium prices"),
+        t("landing.role_fpo_f3", "Direct access to enterprise & institutional buyer requirements"),
+        t("landing.role_fpo_f4", "Single-window fulfillment and dispatched consignment tracking"),
       ],
-      ctaText: "Get Started as FPO",
+      ctaText: t("landing.role_fpo_cta", "Get Started as FPO"),
       ctaRole: "fpo",
     },
     {
       id: "buyer",
-      title: "Institutional Buyers",
-      roleLabel: "Agri-Business & Processors",
+      title: t("landing.role_buyer_title", "Institutional Buyers"),
+      roleLabel: t("landing.role_buyer_label", "Agri-Business & Processors"),
       badgeColor: "bg-blue-50 text-blue-800 border-blue-200",
       accentBorder: "hover:border-blue-400",
       image: buyerImg,
       imageAlt: "Agricultural procurement professional and wholesale fresh produce crates",
-      headline: "Publish crop procurement demand, review farmer bids, and enforce transparent digital supply contracts.",
+      headline: t("landing.role_buyer_headline", "Publish crop procurement demand, review farmer bids, and enforce transparent digital supply contracts."),
       features: [
-        "Post specific crop demand with grade, required volume, and price ceiling",
-        "Receive direct lot proposals from regional farmers and FPOs",
-        "Multi-round interactive counter-offer price negotiations",
-        "5-stage contract and delivery tracking from farmgate to warehouse",
+        t("landing.role_buyer_f1", "Post specific crop demand with grade, required volume, and price ceiling"),
+        t("landing.role_buyer_f2", "Receive direct lot proposals from regional farmers and FPOs"),
+        t("landing.role_buyer_f3", "Multi-round interactive counter-offer price negotiations"),
+        t("landing.role_buyer_f4", "5-stage contract and delivery tracking from farmgate to warehouse"),
       ],
-      ctaText: "Get Started as Buyer",
+      ctaText: t("landing.role_buyer_cta", "Get Started as Buyer"),
       ctaRole: "buyer",
     },
   ];
@@ -113,90 +117,90 @@ export function LandingPage() {
   const workflowSteps = [
     {
       step: "01",
-      title: "Publish Demand or Crop Lots",
-      desc: "Buyers post specific procurement requirements (crop, grade, volume, ceiling rate), or farmers list ready harvest produce lots.",
+      title: t("landing.step1_title", "Publish Demand or Crop Lots"),
+      desc: t("landing.step1_desc", "Buyers post specific procurement requirements (crop, grade, volume, ceiling rate), or farmers list ready harvest produce lots."),
       icon: ShoppingBasket,
-      tag: "Exchange Entry",
+      tag: t("landing.step1_tag", "Exchange Entry"),
     },
     {
       step: "02",
-      title: "Market Intelligence & Rate Discovery",
-      desc: "Farmers explore prevailing mandi price benchmarks and open buyer demand to discover competitive market rates.",
+      title: t("landing.step2_title", "Market Intelligence & Rate Discovery"),
+      desc: t("landing.step2_desc", "Farmers explore prevailing mandi price benchmarks and open buyer demand to discover competitive market rates."),
       icon: TrendingUp,
-      tag: "Price Discovery",
+      tag: t("landing.step2_tag", "Price Discovery"),
     },
     {
       step: "03",
-      title: "Direct Offer Submission",
-      desc: "Growers submit structured lot bids against buyer requirements with stated rates, volumes, quality grade, and dispatch notes.",
+      title: t("landing.step3_title", "Direct Offer Submission"),
+      desc: t("landing.step3_desc", "Growers submit structured lot bids against buyer requirements with stated rates, volumes, quality grade, and dispatch notes."),
       icon: FileText,
-      tag: "Direct Bidding",
+      tag: t("landing.step3_tag", "Direct Bidding"),
     },
     {
       step: "04",
-      title: "Multi-Round Digital Negotiation",
-      desc: "Buyers and farmers engage in real-time counter-proposals to mutually agree on final price per quintal and delivery terms.",
+      title: t("landing.step4_title", "Multi-Round Digital Negotiation"),
+      desc: t("landing.step4_desc", "Buyers and farmers engage in real-time counter-proposals to mutually agree on final price per quintal and delivery terms."),
       icon: Scale,
-      tag: "Transparent Terms",
+      tag: t("landing.step4_tag", "Transparent Terms"),
     },
     {
       step: "05",
-      title: "Digital Contract Execution",
-      desc: "Once an offer is accepted, the platform instantly generates a binding digital contract with fixed rates and specs.",
+      title: t("landing.step5_title", "Digital Contract Execution"),
+      desc: t("landing.step5_desc", "Once an offer is accepted, the platform instantly generates a binding digital contract with fixed rates and specs."),
       icon: ShieldCheck,
-      tag: "Legal Security",
+      tag: t("landing.step5_tag", "Legal Security"),
     },
     {
       step: "06",
-      title: "5-Stage Fulfillment Tracker",
-      desc: "Both parties monitor fulfillment across 5 clear milestones: Accepted, Confirmed, Fulfillment, Delivery, and Settlement.",
+      title: t("landing.step6_title", "5-Stage Fulfillment Tracker"),
+      desc: t("landing.step6_desc", "Both parties monitor fulfillment across 5 clear milestones: Accepted, Confirmed, Fulfillment, Delivery, and Settlement."),
       icon: Truck,
-      tag: "Full Visibility",
+      tag: t("landing.step6_tag", "Full Visibility"),
     },
     {
       step: "07",
-      title: "Delivery & Payment Settlement",
-      desc: "Consignment delivery verification is recorded, facilitating transparent payment settlement without hidden fees.",
+      title: t("landing.step7_title", "Delivery & Payment Settlement"),
+      desc: t("landing.step7_desc", "Consignment delivery verification is recorded, facilitating transparent payment settlement without hidden fees."),
       icon: ReceiptText,
-      tag: "Completed Deal",
+      tag: t("landing.step7_tag", "Completed Deal"),
     },
   ];
 
   // Key platform benefits
   const keyBenefits = [
     {
-      title: "Fair Price Discovery",
-      desc: "Empowers growers with real-time mandi rate intelligence to eliminate distress selling and ensure competitive farmgate rates.",
+      title: t("landing.benefit1_title", "Fair Price Discovery"),
+      desc: t("landing.benefit1_desc", "Empowers growers with real-time mandi rate intelligence to eliminate distress selling and ensure competitive farmgate rates."),
       icon: TrendingUp,
       color: "emerald",
     },
     {
-      title: "Direct Trade Linkage",
-      desc: "Bypasses unnecessary intermediaries to connect independent farmers and FPOs directly with verified commercial buyers.",
+      title: t("landing.benefit2_title", "Direct Trade Linkage"),
+      desc: t("landing.benefit2_desc", "Bypasses unnecessary intermediaries to connect independent farmers and FPOs directly with verified commercial buyers."),
       icon: Users,
       color: "blue",
     },
     {
-      title: "Binding Digital Contracts",
-      desc: "Every accepted agreement is formalized with agreed price, volume, and quality grade parameters locked into a digital deed.",
+      title: t("landing.benefit3_title", "Binding Digital Contracts"),
+      desc: t("landing.benefit3_desc", "Every accepted agreement is formalized with agreed price, volume, and quality grade parameters locked into a digital deed."),
       icon: ShieldCheck,
       color: "emerald",
     },
     {
-      title: "5-Stage Milestone Tracking",
-      desc: "End-to-end milestone visibility from initial bid acceptance and dispatch to arrival verification and final payment.",
+      title: t("landing.benefit4_title", "5-Stage Milestone Tracking"),
+      desc: t("landing.benefit4_desc", "End-to-end milestone visibility from initial bid acceptance and dispatch to arrival verification and final payment."),
       icon: Clock,
       color: "amber",
     },
     {
-      title: "Quality Grade Transparency",
-      desc: "Standardized quality classifications (Grade A, Grade B) prevent arbitrary post-harvest rejections at the delivery hub.",
+      title: t("landing.benefit5_title", "Quality Grade Transparency"),
+      desc: t("landing.benefit5_desc", "Standardized quality classifications (Grade A, Grade B) prevent arbitrary post-harvest rejections at the delivery hub."),
       icon: CheckCircle2,
       color: "teal",
     },
     {
-      title: "Dedicated Dispute Support",
-      desc: "Integrated platform support and dispute mediation mechanisms provide confidence and security for all trading parties.",
+      title: t("landing.benefit6_title", "Dedicated Dispute Support"),
+      desc: t("landing.benefit6_desc", "Integrated platform support and dispute mediation mechanisms provide confidence and security for all trading parties."),
       icon: HelpCircle,
       color: "purple",
     },
@@ -204,14 +208,14 @@ export function LandingPage() {
 
   // Representative agricultural produce showcase
   const sampleCrops = [
-    { name: "Wheat", category: "Cereals" },
-    { name: "Potato", category: "Vegetables" },
-    { name: "Onion", category: "Vegetables" },
-    { name: "Tomato", category: "Vegetables" },
-    { name: "Soybean", category: "Oilseeds" },
-    { name: "Garlic", category: "Spices" },
-    { name: "Carrot", category: "Vegetables" },
-    { name: "Banana", category: "Fruits" },
+    { name: "Wheat", categoryKey: "landing.cat_cereals", defaultCategory: "Cereals" },
+    { name: "Potato", categoryKey: "landing.cat_vegetables", defaultCategory: "Vegetables" },
+    { name: "Onion", categoryKey: "landing.cat_vegetables", defaultCategory: "Vegetables" },
+    { name: "Tomato", categoryKey: "landing.cat_vegetables", defaultCategory: "Vegetables" },
+    { name: "Soybean", categoryKey: "landing.cat_oilseeds", defaultCategory: "Oilseeds" },
+    { name: "Garlic", categoryKey: "landing.cat_spices", defaultCategory: "Spices" },
+    { name: "Carrot", categoryKey: "landing.cat_vegetables", defaultCategory: "Vegetables" },
+    { name: "Banana", categoryKey: "landing.cat_fruits", defaultCategory: "Fruits" },
   ];
 
   return (
@@ -240,11 +244,11 @@ export function LandingPage() {
                   KIRAN
                 </span>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-emerald-100/70 text-emerald-800 border border-emerald-200/60 hidden sm:inline-block">
-                  Agri Exchange
+                  {t("landing.nav_agri_exchange", "Agri Exchange")}
                 </span>
               </div>
               <p className="text-[10px] text-gray-500 font-medium tracking-tight hidden sm:block">
-                Kishan Intelligent Rate Analytics Network
+                {t("landing.nav_kiran_full", "Kishan Intelligent Rate Analytics Network")}
               </p>
             </div>
           </Link>
@@ -255,47 +259,48 @@ export function LandingPage() {
               onClick={() => scrollToSection("ecosystem")}
               className="hover:text-emerald-700 transition-colors cursor-pointer"
             >
-              Ecosystem
+              {t("landing.nav_ecosystem", "Ecosystem")}
             </button>
             <button
               onClick={() => scrollToSection("participants")}
               className="hover:text-emerald-700 transition-colors cursor-pointer"
             >
-              Who Uses KIRAN
+              {t("landing.nav_who_uses", "Who Uses KIRAN")}
             </button>
             <button
               onClick={() => scrollToSection("how-it-works")}
               className="hover:text-emerald-700 transition-colors cursor-pointer"
             >
-              How It Works
+              {t("landing.nav_how_it_works", "How It Works")}
             </button>
             <button
               onClick={() => scrollToSection("benefits")}
               className="hover:text-emerald-700 transition-colors cursor-pointer"
             >
-              Benefits
+              {t("landing.nav_benefits", "Benefits")}
             </button>
             <button
               onClick={() => scrollToSection("produce")}
               className="hover:text-emerald-700 transition-colors cursor-pointer"
             >
-              Produce
+              {t("landing.nav_produce", "Produce")}
             </button>
           </nav>
 
           {/* Desktop Direct Auth Links */}
           <div className="hidden sm:flex items-center gap-3">
+            <LanguageSwitcher variant="navbar" />
             <Link
               to="/login"
               className="px-4 py-2 text-sm font-bold text-gray-700 hover:text-emerald-700 hover:bg-emerald-50/60 rounded-xl transition-all"
             >
-              Sign In
+              {t("auth.sign_in", "Sign In")}
             </Link>
             <Link
               to="/register"
               className="px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 active:scale-95 shadow-sm hover:shadow rounded-xl transition-all flex items-center gap-1.5"
             >
-              <span>Get Started</span>
+              <span>{t("landing.get_started_free", "Get Started Free")}</span>
               <ArrowRight size={15} />
             </Link>
           </div>
@@ -313,36 +318,39 @@ export function LandingPage() {
         {/* Mobile Dropdown Menu */}
         {mobileMenuOpen && (
           <div className="sm:hidden px-4 pt-3 pb-5 bg-white border-b border-gray-200 space-y-3 shadow-lg animate-in slide-in-from-top-2 duration-200">
+            <div className="flex justify-center pb-2">
+              <LanguageSwitcher variant="navbar" />
+            </div>
             <div className="flex flex-col space-y-2 text-sm font-semibold text-gray-700">
               <button
                 onClick={() => scrollToSection("ecosystem")}
                 className="text-left py-2 px-3 rounded-lg hover:bg-emerald-50 hover:text-emerald-800 transition-colors"
               >
-                Ecosystem
+                {t("landing.nav_ecosystem", "Ecosystem")}
               </button>
               <button
                 onClick={() => scrollToSection("participants")}
                 className="text-left py-2 px-3 rounded-lg hover:bg-emerald-50 hover:text-emerald-800 transition-colors"
               >
-                Who Uses KIRAN
+                {t("landing.nav_who_uses", "Who Uses KIRAN")}
               </button>
               <button
                 onClick={() => scrollToSection("how-it-works")}
                 className="text-left py-2 px-3 rounded-lg hover:bg-emerald-50 hover:text-emerald-800 transition-colors"
               >
-                How It Works
+                {t("landing.nav_how_it_works", "How It Works")}
               </button>
               <button
                 onClick={() => scrollToSection("benefits")}
                 className="text-left py-2 px-3 rounded-lg hover:bg-emerald-50 hover:text-emerald-800 transition-colors"
               >
-                Benefits & Trust
+                {t("landing.nav_benefits_trust", "Benefits & Trust")}
               </button>
               <button
                 onClick={() => scrollToSection("produce")}
                 className="text-left py-2 px-3 rounded-lg hover:bg-emerald-50 hover:text-emerald-800 transition-colors"
               >
-                Commodities Supported
+                {t("landing.nav_commodities_supported", "Commodities Supported")}
               </button>
             </div>
             <div className="pt-3 border-t border-gray-100 flex flex-col gap-2">
@@ -350,13 +358,13 @@ export function LandingPage() {
                 to="/login"
                 className="w-full text-center py-2.5 text-sm font-bold text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
               >
-                Sign In
+                {t("auth.sign_in", "Sign In")}
               </Link>
               <Link
                 to="/register"
                 className="w-full text-center py-2.5 text-sm font-bold text-white bg-emerald-700 rounded-xl hover:bg-emerald-800 transition-colors flex items-center justify-center gap-1.5"
               >
-                <span>Get Started Free</span>
+                <span>{t("landing.get_started_free", "Get Started Free")}</span>
                 <ArrowRight size={15} />
               </Link>
             </div>
@@ -379,25 +387,21 @@ export function LandingPage() {
               {/* Trust Badge */}
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100/80 border border-emerald-200 text-emerald-900 text-xs font-bold tracking-wide">
                 <Leaf size={14} className="text-emerald-600 shrink-0" />
-                <span>Modern Indian AgriTech Trade Infrastructure</span>
+                <span>{t("landing.badge_sih", "Smart India Hackathon 2026 Initiative")}</span>
               </div>
 
               {/* Main Heading */}
               <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-gray-950 tracking-tight leading-[1.12]">
-                Connecting{" "}
+                {t("landing.hero_title_1", "Connecting")}{" "}
                 <span className="text-emerald-700 underline decoration-emerald-300 decoration-wavy decoration-2 underline-offset-4">
-                  Farmers, FPOs
+                  {t("landing.hero_farmers_fpos", "Farmers, FPOs")}
                 </span>{" "}
-                & Direct Buyers for Smarter Agricultural Trade
+                {t("landing.hero_title_2", "& Direct Buyers for Smarter Agricultural Trade")}
               </h1>
 
               {/* Supporting Value Proposition */}
               <p className="text-base sm:text-lg text-gray-600 leading-relaxed max-w-2xl mx-auto lg:mx-0 font-normal">
-                KIRAN unites agricultural producers, collective FPOs, and verified
-                institutional buyers on a transparent digital exchange. Discover
-                real-time mandi prices, submit competitive proposals, negotiate
-                counter-offers, and enforce binding digital contracts with end-to-end
-                fulfillment tracking.
+                {t("landing.hero_subtitle", "KIRAN unites agricultural producers, collective FPOs, and verified institutional buyers on a transparent digital exchange.")}
               </p>
 
               {/* Primary Call-To-Action Buttons */}
@@ -406,7 +410,7 @@ export function LandingPage() {
                   to="/register"
                   className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base shadow-sm hover:shadow-md active:scale-98 transition-all flex items-center justify-center gap-2"
                 >
-                  <span>Get Started Free</span>
+                  <span>{t("landing.get_started_free", "Get Started Free")}</span>
                   <ArrowRight size={18} />
                 </Link>
 
@@ -414,7 +418,7 @@ export function LandingPage() {
                   onClick={() => scrollToSection("how-it-works")}
                   className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-gray-800 font-bold text-base hover:border-gray-300 transition-all cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>Explore Workflow</span>
+                  <span>{t("landing.explore_workflow", "Explore Workflow")}</span>
                   <ChevronRight size={18} className="text-gray-400" />
                 </button>
               </div>
@@ -423,15 +427,15 @@ export function LandingPage() {
               <div className="pt-4 flex items-center justify-center lg:justify-start gap-6 text-xs text-gray-500 font-medium">
                 <div className="flex items-center gap-1.5">
                   <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                  <span>Verified Participants</span>
+                  <span>{t("landing.verified_participants", "Verified Participants")}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                  <span>Binding Contracts</span>
+                  <span>{t("landing.binding_contracts", "Binding Contracts")}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                  <span>5-Stage Tracking</span>
+                  <span>{t("landing.five_stage_tracking", "5-Stage Tracking")}</span>
                 </div>
               </div>
             </div>
@@ -452,10 +456,10 @@ export function LandingPage() {
                   <div className="absolute bottom-4 left-4 right-4 text-white">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                       <Sparkles size={14} />
-                      <span>Direct Farmgate-to-Enterprise Linkage</span>
+                      <span>{t("landing.hero_caption_tag", "Direct Farmgate-to-Enterprise Linkage")}</span>
                     </div>
                     <p className="text-sm font-bold mt-0.5">
-                      Transparent agreements across the agricultural value chain
+                      {t("landing.hero_caption_title", "Transparent agreements across the agricultural value chain")}
                     </p>
                   </div>
                 </div>
@@ -467,10 +471,10 @@ export function LandingPage() {
                   </div>
                   <div>
                     <span className="text-[11px] font-bold text-gray-400 block uppercase tracking-wide">
-                      Trade Protection
+                      {t("landing.floating_protection_tag", "Trade Protection")}
                     </span>
                     <span className="text-xs font-extrabold text-gray-900">
-                      Digital Legal Contracts
+                      {t("landing.floating_protection_title", "Digital Legal Contracts")}
                     </span>
                   </div>
                 </div>
@@ -482,10 +486,10 @@ export function LandingPage() {
                   </div>
                   <div>
                     <span className="text-[11px] font-bold text-gray-400 block uppercase tracking-wide">
-                      Price Transparency
+                      {t("landing.floating_transparency_tag", "Price Transparency")}
                     </span>
                     <span className="text-xs font-extrabold text-gray-900">
-                      Real Mandi Benchmarks
+                      {t("landing.floating_transparency_title", "Real Mandi Benchmarks")}
                     </span>
                   </div>
                 </div>
@@ -504,15 +508,13 @@ export function LandingPage() {
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-extrabold text-emerald-700 tracking-wider uppercase bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-              The Trade Ecosystem
+              {t("landing.ecosystem_badge", "The Trade Ecosystem")}
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-              How Farmer, FPO & Buyer Connect
+              {t("landing.ecosystem_title", "How Farmer, FPO & Buyer Connect")}
             </h2>
             <p className="text-sm sm:text-base text-gray-600 mt-3 leading-relaxed">
-              KIRAN replaces fragmented middlemen with an open, direct exchange that
-              empowers individual growers, enables collective aggregation, and
-              fulfills enterprise procurement requirements.
+              {t("landing.ecosystem_subtitle", "KIRAN replaces fragmented middlemen with an open, direct exchange that empowers individual growers, enables collective aggregation, and fulfills enterprise procurement requirements.")}
             </p>
           </div>
 
@@ -526,26 +528,25 @@ export function LandingPage() {
                     <Leaf size={24} />
                   </div>
                   <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                    Origin
+                    {t("landing.eco_step1_tag", "Origin")}
                   </span>
                 </div>
 
                 <h3 className="text-lg font-bold text-gray-900 tracking-tight">
-                  1. Individual Farmers
+                  {t("landing.eco_step1_title", "1. Individual Farmers")}
                 </h3>
                 <p className="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
-                  Harvest produce is graded and listed with precise quantity,
-                  acceptable price benchmarks, and preferred delivery hubs.
+                  {t("landing.eco_step1_desc", "Harvest produce is graded and listed with precise quantity, acceptable price benchmarks, and preferred delivery hubs.")}
                 </p>
 
                 <div className="mt-4 pt-3 border-t border-gray-100 text-xs text-emerald-800 font-semibold flex items-center gap-1.5">
                   <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                  <span>Produce Listing & Mandi Rates</span>
+                  <span>{t("landing.eco_step1_feature", "Produce Listing & Mandi Rates")}</span>
                 </div>
               </div>
 
               <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs font-medium text-gray-400">
-                <span>Supply Generation</span>
+                <span>{t("landing.eco_step1_flow", "Supply Generation")}</span>
                 <ArrowRight size={14} className="text-emerald-600 hidden md:block" />
               </div>
             </div>
@@ -558,26 +559,25 @@ export function LandingPage() {
                     <Users size={24} />
                   </div>
                   <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                    Aggregation
+                    {t("landing.eco_step2_tag", "Aggregation")}
                   </span>
                 </div>
 
                 <h3 className="text-lg font-bold text-gray-900 tracking-tight">
-                  2. FPO Collective Supply
+                  {t("landing.eco_step2_title", "2. FPO Collective Supply")}
                 </h3>
                 <p className="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
-                  Farmer Producer Organizations aggregate produce across member
-                  farms to fulfill large industrial lots and gain superior bargaining.
+                  {t("landing.eco_step2_desc", "Farmer Producer Organizations aggregate produce across member farms to fulfill large industrial lots and gain superior bargaining.")}
                 </p>
 
                 <div className="mt-4 pt-3 border-t border-gray-100 text-xs text-teal-800 font-semibold flex items-center gap-1.5">
                   <CheckCircle2 size={14} className="text-teal-600 shrink-0" />
-                  <span>Bulk Aggregation & Better Margins</span>
+                  <span>{t("landing.eco_step2_feature", "Bulk Aggregation & Better Margins")}</span>
                 </div>
               </div>
 
               <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs font-medium text-gray-400">
-                <span>Consolidated Supply</span>
+                <span>{t("landing.eco_step2_flow", "Consolidated Supply")}</span>
                 <ArrowRight size={14} className="text-teal-600 hidden md:block" />
               </div>
             </div>
@@ -590,26 +590,25 @@ export function LandingPage() {
                     <ShoppingBasket size={24} />
                   </div>
                   <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                    Procurement
+                    {t("landing.eco_step3_tag", "Procurement")}
                   </span>
                 </div>
 
                 <h3 className="text-lg font-bold text-gray-900 tracking-tight">
-                  3. Institutional Buyers
+                  {t("landing.eco_step3_title", "3. Institutional Buyers")}
                 </h3>
                 <p className="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
-                  Food processors, retail buyers, and exporters post required
-                  quantities, negotiate rates with sellers, and confirm legal deeds.
+                  {t("landing.eco_step3_desc", "Food processors, retail buyers, and exporters post required quantities, negotiate rates with sellers, and confirm legal deeds.")}
                 </p>
 
                 <div className="mt-4 pt-3 border-t border-gray-100 text-xs text-blue-800 font-semibold flex items-center gap-1.5">
                   <CheckCircle2 size={14} className="text-blue-600 shrink-0" />
-                  <span>Transparent Bidding & Contract Enforcement</span>
+                  <span>{t("landing.eco_step3_feature", "Transparent Bidding & Contract Enforcement")}</span>
                 </div>
               </div>
 
               <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs font-medium text-gray-400">
-                <span>Contract & Settlement</span>
+                <span>{t("landing.eco_step3_flow", "Contract & Settlement")}</span>
                 <CheckCircle2 size={14} className="text-blue-600" />
               </div>
             </div>
@@ -619,21 +618,20 @@ export function LandingPage() {
           <div className="mt-8 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 rounded-2xl p-6 sm:p-8 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="space-y-2 text-center md:text-left">
               <span className="text-xs font-bold tracking-wider text-emerald-300 uppercase">
-                The Core Engine
+                {t("landing.engine_tag", "The Core Engine")}
               </span>
               <h4 className="text-lg sm:text-2xl font-extrabold tracking-tight">
-                KIRAN Digital Contract & Fulfillment Engine
+                {t("landing.engine_title", "KIRAN Digital Contract & Fulfillment Engine")}
               </h4>
               <p className="text-xs sm:text-sm text-emerald-100/80 max-w-xl">
-                Resolves negotiations into binding digital contracts, tracks
-                transit stages, and ensures guaranteed clarity for every quintal traded.
+                {t("landing.engine_desc", "Resolves negotiations into binding digital contracts, tracks transit stages, and ensures guaranteed clarity for every quintal traded.")}
               </p>
             </div>
             <Link
               to="/register"
               className="px-6 py-3 bg-white text-emerald-950 font-bold rounded-xl hover:bg-emerald-50 transition-colors shrink-0 text-sm shadow-sm"
             >
-              Join the Exchange →
+              {t("landing.engine_cta", "Join the Exchange →")}
             </Link>
           </div>
         </div>
@@ -645,14 +643,13 @@ export function LandingPage() {
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-extrabold text-emerald-700 tracking-wider uppercase bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-              Platform Roles
+              {t("landing.roles_badge", "Platform Roles")}
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-              Designed for the Entire Agricultural Value Chain
+              {t("landing.roles_title", "Designed for the Entire Agricultural Value Chain")}
             </h2>
             <p className="text-sm sm:text-base text-gray-600 mt-3 leading-relaxed">
-              Every participant enjoys a role-tailored dashboard equipped with real
-              data, digital negotiation capabilities, and transparent contract execution.
+              {t("landing.roles_subtitle", "Every participant enjoys a role-tailored dashboard equipped with real data, digital negotiation capabilities, and transparent contract execution.")}
             </p>
           </div>
 
@@ -730,14 +727,13 @@ export function LandingPage() {
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-extrabold text-emerald-700 tracking-wider uppercase bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-              Clear & Transparent Flow
+              {t("landing.workflow_badge", "Clear & Transparent Flow")}
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-              How KIRAN Works
+              {t("landing.workflow_title", "How KIRAN Works")}
             </h2>
             <p className="text-sm sm:text-base text-gray-600 mt-3 leading-relaxed">
-              From first listing to final delivery settlement, our digital workflow
-              eliminates confusion and guarantees accountability at each milestone.
+              {t("landing.workflow_subtitle", "From first listing to final delivery settlement, our digital workflow eliminates confusion and guarantees accountability at each milestone.")}
             </p>
           </div>
 
@@ -819,14 +815,13 @@ export function LandingPage() {
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-14">
             <span className="text-xs font-extrabold text-emerald-700 tracking-wider uppercase bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-              Why KIRAN
+              {t("landing.benefits_badge", "Why KIRAN")}
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-              Built to Solve Real Agri-Trade Inefficiencies
+              {t("landing.benefits_title", "Built to Solve Real Agri-Trade Inefficiencies")}
             </h2>
             <p className="text-sm sm:text-base text-gray-600 mt-3 leading-relaxed">
-              We focus on genuine marketplace mechanics—better price visibility,
-              direct communication, and contract security.
+              {t("landing.benefits_subtitle", "We focus on genuine marketplace mechanics—better price visibility, direct communication, and contract security.")}
             </p>
           </div>
 
@@ -863,14 +858,13 @@ export function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-10">
             <span className="text-xs font-extrabold text-emerald-700 tracking-wider uppercase bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200/60">
-              Commodity Coverage
+              {t("landing.produce_badge", "Commodity Coverage")}
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 mt-3 tracking-tight">
-              Active Commodities Traded Across KIRAN
+              {t("landing.produce_title", "Active Commodities Traded Across KIRAN")}
             </h2>
             <p className="text-xs sm:text-sm text-gray-600 mt-2">
-              Our automated rate intelligence tracks grains, fruits, vegetables,
-              and cash crops across regional mandis.
+              {t("landing.produce_subtitle", "Our automated rate intelligence tracks grains, fruits, vegetables, and cash crops across regional mandis.")}
             </p>
           </div>
 
@@ -883,16 +877,16 @@ export function LandingPage() {
               >
                 <div className="w-full aspect-square rounded-xl overflow-hidden bg-gray-50 mb-2 sm:mb-2.5">
                   <CropImage
-                    cropName={crop.name}
+                    crop={crop.name}
                     size="full"
                     className="w-full h-full rounded-xl border-0 shadow-none"
                   />
                 </div>
                 <span className="text-xs sm:text-sm font-bold text-gray-900 truncate w-full">
-                  {crop.name}
+                  {translateCrop(crop.name, t)}
                 </span>
                 <span className="text-[10px] sm:text-xs text-gray-500 font-medium truncate w-full mt-0.5">
-                  {crop.category}
+                  {t(crop.categoryKey, crop.defaultCategory)}
                 </span>
               </div>
             ))}
@@ -907,40 +901,38 @@ export function LandingPage() {
             <div className="relative z-10 max-w-3xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/80 border border-emerald-700 text-emerald-300 text-xs font-bold mb-4">
                 <ShieldCheck size={15} />
-                <span>Trade Safety & Verification</span>
+                <span>{t("landing.trust_badge", "Trade Safety & Verification")}</span>
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight">
-                Authentic Verification & Transparent Trade Enforcement
+                {t("landing.trust_title", "Authentic Verification & Transparent Trade Enforcement")}
               </h2>
               <p className="text-sm sm:text-base text-emerald-100/80 mt-3 leading-relaxed">
-                KIRAN protects participants through authentic profile credentials,
-                timestamped audit logs of all price proposals, and legally enforceable
-                digital deeds that guarantee clear delivery specifications.
+                {t("landing.trust_desc", "KIRAN protects participants through authentic profile credentials, timestamped audit logs of all price proposals, and legally enforceable digital deeds that guarantee clear delivery specifications.")}
               </p>
 
               <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-emerald-800/80 text-xs sm:text-sm">
                 <div>
                   <strong className="block font-bold text-white text-base">
-                    Verified Sellers
+                    {t("landing.trust_col1_title", "Verified Sellers")}
                   </strong>
                   <span className="text-emerald-200/70 text-xs">
-                    Validated farmer and FPO credentials with verified farmgate locations.
+                    {t("landing.trust_col1_desc", "Validated farmer and FPO credentials with verified farmgate locations.")}
                   </span>
                 </div>
                 <div>
                   <strong className="block font-bold text-white text-base">
-                    Audit-Logged Bids
+                    {t("landing.trust_col2_title", "Audit-Logged Bids")}
                   </strong>
                   <span className="text-emerald-200/70 text-xs">
-                    Every counter-proposal and acceptance timestamped for full clarity.
+                    {t("landing.trust_col2_desc", "Every counter-proposal and acceptance timestamped for full clarity.")}
                   </span>
                 </div>
                 <div>
                   <strong className="block font-bold text-white text-base">
-                    Dispute Mediation
+                    {t("landing.trust_col3_title", "Dispute Mediation")}
                   </strong>
                   <span className="text-emerald-200/70 text-xs">
-                    Integrated support portal to review delivery specs and quality disputes.
+                    {t("landing.trust_col3_desc", "Integrated support portal to review delivery specs and quality disputes.")}
                   </span>
                 </div>
               </div>
@@ -953,17 +945,15 @@ export function LandingPage() {
       <section className="py-16 sm:py-24 bg-gradient-to-b from-emerald-50/50 to-emerald-100/40 border-t border-gray-200">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
           <span className="text-xs font-extrabold text-emerald-800 tracking-wider uppercase bg-emerald-100 px-3 py-1 rounded-full border border-emerald-200">
-            Join the Network
+            {t("landing.cta_badge", "Join the Network")}
           </span>
 
           <h2 className="text-3xl sm:text-5xl font-black text-gray-950 tracking-tight">
-            Ready to Make Agricultural Trade Smarter?
+            {t("landing.cta_title", "Ready to Make Agricultural Trade Smarter?")}
           </h2>
 
           <p className="text-base sm:text-lg text-gray-600 max-w-2xl mx-auto leading-relaxed">
-            Create your account today. Whether you are selling harvests, aggregating
-            collective supply, or procuring wholesale commodities, KIRAN provides the
-            digital infrastructure to trade with confidence.
+            {t("landing.cta_desc", "Create your account today. Whether you are selling harvests, aggregating collective supply, or procuring wholesale commodities, KIRAN provides the digital infrastructure to trade with confidence.")}
           </p>
 
           {/* Quick Role Selection Buttons linking to existing Register page */}
@@ -973,7 +963,7 @@ export function LandingPage() {
               state={{ role: "farmer" }}
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-sm hover:shadow active:scale-98 transition-all flex items-center justify-center gap-2"
             >
-              <span>Register as Farmer</span>
+              <span>{t("landing.cta_register_farmer", "Register as Farmer")}</span>
               <ArrowRight size={15} />
             </Link>
 
@@ -982,7 +972,7 @@ export function LandingPage() {
               state={{ role: "fpo" }}
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-sm hover:shadow active:scale-98 transition-all flex items-center justify-center gap-2"
             >
-              <span>Register as FPO</span>
+              <span>{t("landing.cta_register_fpo", "Register as FPO")}</span>
               <ArrowRight size={15} />
             </Link>
 
@@ -991,18 +981,18 @@ export function LandingPage() {
               state={{ role: "buyer" }}
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm shadow-sm hover:shadow active:scale-98 transition-all flex items-center justify-center gap-2"
             >
-              <span>Register as Buyer</span>
+              <span>{t("landing.cta_register_buyer", "Register as Buyer")}</span>
               <ArrowRight size={15} />
             </Link>
           </div>
 
           <div className="pt-4 text-xs sm:text-sm text-gray-500">
-            <span>Already registered on KIRAN? </span>
+            <span>{t("landing.already_registered", "Already registered on KIRAN?")} </span>
             <Link
               to="/login"
               className="font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
             >
-              Sign In to Your Dashboard →
+              {t("landing.sign_in_dashboard", "Sign In to Your Dashboard →")}
             </Link>
           </div>
         </div>
@@ -1027,16 +1017,14 @@ export function LandingPage() {
                 </span>
               </div>
               <p className="text-xs text-gray-400 leading-relaxed">
-                Kishan Intelligent Rate Analytics Network. Empowering Indian
-                agriculture through direct market linkages, digital negotiations,
-                and transparent contracts.
+                {t("landing.footer_brand_desc", "Kishan Intelligent Rate Analytics Network. Empowering Indian agriculture through direct market linkages, digital negotiations, and transparent contracts.")}
               </p>
             </div>
 
             {/* Col 2: Navigation Links */}
             <div>
               <h5 className="text-xs font-bold text-white uppercase tracking-wider mb-3">
-                Platform
+                {t("landing.footer_col_platform", "Platform")}
               </h5>
               <ul className="space-y-2 text-xs">
                 <li>
@@ -1044,7 +1032,7 @@ export function LandingPage() {
                     onClick={() => scrollToSection("ecosystem")}
                     className="hover:text-emerald-400 transition-colors cursor-pointer"
                   >
-                    Trade Ecosystem
+                    {t("landing.footer_link_ecosystem", "Trade Ecosystem")}
                   </button>
                 </li>
                 <li>
@@ -1052,7 +1040,7 @@ export function LandingPage() {
                     onClick={() => scrollToSection("participants")}
                     className="hover:text-emerald-400 transition-colors cursor-pointer"
                   >
-                    Participant Roles
+                    {t("landing.footer_link_roles", "Participant Roles")}
                   </button>
                 </li>
                 <li>
@@ -1060,7 +1048,7 @@ export function LandingPage() {
                     onClick={() => scrollToSection("how-it-works")}
                     className="hover:text-emerald-400 transition-colors cursor-pointer"
                   >
-                    How KIRAN Works
+                    {t("landing.footer_link_how", "How KIRAN Works")}
                   </button>
                 </li>
                 <li>
@@ -1068,7 +1056,7 @@ export function LandingPage() {
                     onClick={() => scrollToSection("benefits")}
                     className="hover:text-emerald-400 transition-colors cursor-pointer"
                   >
-                    Benefits
+                    {t("landing.footer_link_benefits", "Benefits")}
                   </button>
                 </li>
               </ul>
@@ -1077,27 +1065,27 @@ export function LandingPage() {
             {/* Col 3: Role Portals */}
             <div>
               <h5 className="text-xs font-bold text-white uppercase tracking-wider mb-3">
-                Portals
+                {t("landing.footer_col_portals", "Portals")}
               </h5>
               <ul className="space-y-2 text-xs">
                 <li>
                   <Link to="/login" className="hover:text-emerald-400 transition-colors">
-                    Farmer Portal
+                    {t("landing.footer_link_farmer_portal", "Farmer Portal")}
                   </Link>
                 </li>
                 <li>
                   <Link to="/login" className="hover:text-emerald-400 transition-colors">
-                    FPO Collective Exchange
+                    {t("landing.footer_link_fpo_portal", "FPO Collective Exchange")}
                   </Link>
                 </li>
                 <li>
                   <Link to="/login" className="hover:text-emerald-400 transition-colors">
-                    Institutional Buyer Center
+                    {t("landing.footer_link_buyer_center", "Institutional Buyer Center")}
                   </Link>
                 </li>
                 <li>
                   <Link to="/login" className="hover:text-emerald-400 transition-colors">
-                    Market Intelligence
+                    {t("landing.footer_link_market_intel", "Market Intelligence")}
                   </Link>
                 </li>
               </ul>
@@ -1106,22 +1094,22 @@ export function LandingPage() {
             {/* Col 4: Trust & Support */}
             <div>
               <h5 className="text-xs font-bold text-white uppercase tracking-wider mb-3">
-                Trust & Support
+                {t("landing.footer_col_trust", "Trust & Support")}
               </h5>
               <ul className="space-y-2 text-xs">
                 <li>
                   <Link to="/support" className="hover:text-emerald-400 transition-colors">
-                    Grievance & Support Desk
+                    {t("landing.footer_link_support_desk", "Grievance & Support Desk")}
                   </Link>
                 </li>
                 <li>
                   <Link to="/login" className="hover:text-emerald-400 transition-colors">
-                    Digital Contracts
+                    {t("landing.footer_link_contracts", "Digital Contracts")}
                   </Link>
                 </li>
                 <li>
                   <Link to="/register" className="hover:text-emerald-400 transition-colors">
-                    Create Free Account
+                    {t("landing.footer_link_create_account", "Create Free Account")}
                   </Link>
                 </li>
               </ul>
@@ -1130,9 +1118,9 @@ export function LandingPage() {
 
           {/* Bottom Copyright Bar */}
           <div className="pt-8 border-t border-gray-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
-            <p>© {new Date().getFullYear()} KIRAN (Kishan Intelligent Rate Analytics Network). All rights reserved.</p>
+            <p>{t("landing.footer_copyright", { year: new Date().getFullYear(), defaultValue: `© ${new Date().getFullYear()} KIRAN (Kishan Intelligent Rate Analytics Network). All rights reserved.` })}</p>
             <p className="flex items-center gap-1.5">
-              <span>Modern Agricultural Trade Platform</span>
+              <span>{t("landing.footer_platform_tagline", "Modern Agricultural Trade Platform")}</span>
               <span>•</span>
               <span className="text-emerald-500 font-semibold">KrishiSarthi</span>
             </p>

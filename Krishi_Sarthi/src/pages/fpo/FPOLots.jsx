@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -25,8 +26,15 @@ import {
   ArrowRight,
   TrendingUp,
 } from "lucide-react";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+  translateStatus,
+} from "../../utils/translationHelpers";
 
 export function FPOLots() {
+  const { t } = useTranslation();
   const [lots, setLots] = useState([]);
   const [stats, setStats] = useState({
     total_lots: 0,
@@ -80,18 +88,18 @@ export function FPOLots() {
     notes: "",
   });
 
-  const loadLots = async () => {
+  const loadLots = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get("/api/fpo/lots");
       setLots(res.lots || []);
       if (res.stats) setStats(res.stats);
     } catch (err) {
       console.error("Error loading FPO lots:", err);
-      setError(err.message || "Failed to load lots.");
+      setError(err.message || t("common.loading"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -139,7 +147,6 @@ export function FPOLots() {
         description: lotForm.description ? lotForm.description.trim() : null,
       };
 
-      // Only include lot_number if non-empty, otherwise omit for backend auto-generation
       if (lotForm.lot_number && lotForm.lot_number.trim()) {
         payload.lot_number = lotForm.lot_number.trim();
       }
@@ -157,7 +164,7 @@ export function FPOLots() {
         description: "",
       });
       setCreateError(null);
-      await loadLots();
+      await loadLots({ silent: true });
     } catch (err) {
       console.error("Error creating lot:", err);
       const errMsg = err.message || "Failed to create lot.";
@@ -193,7 +200,6 @@ export function FPOLots() {
         api.get("/api/fpo/members"),
       ]);
       if (prodRes.status === "fulfilled") {
-        // Filter produce matching the lot's crop
         const allProduce = prodRes.value.available_produce || [];
         const matchingProduce = allProduce.filter(
           (p) => p.crop_name.trim().toLowerCase() === lot.crop_name.trim().toLowerCase()
@@ -210,7 +216,7 @@ export function FPOLots() {
     }
   };
 
-  // Submit Produce Contribution (Registered Farmer)
+  // Submit Produce Contribution
   const handleAddProduceContribution = async (e) => {
     e.preventDefault();
     if (!contributionLot || !produceForm.produce_id || !produceForm.quantity_contributed) return;
@@ -224,7 +230,7 @@ export function FPOLots() {
       });
       setIsAddContributionOpen(false);
       setProduceForm({ produce_id: "", quantity_contributed: "" });
-      await loadLots();
+      await loadLots({ silent: true });
       if (selectedLot?.id === contributionLot.id) {
         await handleViewLot(contributionLot);
       }
@@ -251,7 +257,7 @@ export function FPOLots() {
       });
       setIsAddContributionOpen(false);
       setOfflineForm({ member_id: "", quantity_contributed: "", unit: "quintal", notes: "" });
-      await loadLots();
+      await loadLots({ silent: true });
       if (selectedLot?.id === contributionLot.id) {
         await handleViewLot(contributionLot);
       }
@@ -265,12 +271,12 @@ export function FPOLots() {
 
   // Remove Item from Lot
   const handleRemoveItem = async (lotId, itemId) => {
-    if (!window.confirm("Are you sure you want to remove this contribution? Allocated volume will be released back to the farmer.")) return;
+    if (!window.confirm("Are you sure you want to remove this contribution?")) return;
     try {
       setError(null);
       await api.delete(`/api/fpo/lots/${lotId}/items/${itemId}`);
       await handleViewLot({ id: lotId });
-      await loadLots();
+      await loadLots({ silent: true });
     } catch (err) {
       console.error("Error removing lot item:", err);
       setError(err.message || "Failed to remove item.");
@@ -283,7 +289,7 @@ export function FPOLots() {
     try {
       setError(null);
       await api.delete(`/api/fpo/lots/${lotId}`);
-      await loadLots();
+      await loadLots({ silent: true });
     } catch (err) {
       console.error("Error deleting lot:", err);
       setError(err.message || "Failed to delete lot.");
@@ -302,20 +308,20 @@ export function FPOLots() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              Aggregated Produce Lots
+              {t("fpo.lots_title")}
             </h1>
             <Badge variant="emerald" dot>
-              Freight Freight-Ready
+              {t("fpo.aggregated_lots")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Pool smallholder harvest volumes into institutional grade lots to bid on verified buyer requirements.
+            {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadLots}>
-            Refresh
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => loadLots({ silent: true })}>
+            {t("common.refresh")}
           </Button>
           <Button
             size="sm"
@@ -323,7 +329,7 @@ export function FPOLots() {
             icon={Plus}
             onClick={handleOpenCreateModal}
           >
-            Create Aggregate Lot
+            {t("fpo.create_lot")}
           </Button>
         </div>
       </div>
@@ -339,34 +345,34 @@ export function FPOLots() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         <Card className="p-4 border-gray-200">
           <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
-            Total Lots
+            {t("common.all")}
           </span>
           <span className="text-2xl font-bold text-gray-900 mt-1 block">{stats.total_lots}</span>
-          <p className="text-[11px] text-gray-500 mt-0.5">All created lots</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">{t("fpo.aggregated_lots")}</p>
         </Card>
 
         <Card className="p-4 border-gray-200">
           <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
-            Aggregated
+            {t("fpo.ready_for_market")}
           </span>
           <span className="text-2xl font-bold text-blue-700 mt-1 block">{stats.aggregated_lots}</span>
-          <p className="text-[11px] text-gray-500 mt-0.5">Ready to offer</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">{t("fpo.ready_for_market")}</p>
         </Card>
 
         <Card className="p-4 border-gray-200">
           <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
-            Offered
+            {t("fpo.active_bids")}
           </span>
           <span className="text-2xl font-bold text-amber-700 mt-1 block">{stats.offered_lots}</span>
-          <p className="text-[11px] text-gray-500 mt-0.5">In negotiation</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">{t("fpo.active_bids")}</p>
         </Card>
 
         <Card className="p-4 border-gray-200">
           <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block">
-            Contracted
+            {t("fpo.active_contracts")}
           </span>
           <span className="text-2xl font-bold text-emerald-700 mt-1 block">{stats.contracted_lots}</span>
-          <p className="text-[11px] text-gray-500 mt-0.5">Legally bound</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">{t("fpo.in_fulfillment")}</p>
         </Card>
 
         <Card className="p-4 border-gray-200">
@@ -374,17 +380,17 @@ export function FPOLots() {
             Draft
           </span>
           <span className="text-2xl font-bold text-gray-600 mt-1 block">{stats.draft_lots}</span>
-          <p className="text-[11px] text-gray-500 mt-0.5">Gathering produce</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">{t("fpo.aggregated_lots")}</p>
         </Card>
       </div>
 
       {/* Filter Tabs */}
       <div className="flex border-b border-gray-200 gap-2 overflow-x-auto text-xs font-semibold">
         {[
-          { key: "all", label: "All Lots" },
-          { key: "aggregated", label: "Aggregated (Ready)" },
-          { key: "offered", label: "Offered (In Bidding)" },
-          { key: "contracted", label: "Contracted (Finalized)" },
+          { key: "all", label: t("common.all") },
+          { key: "aggregated", label: t("fpo.ready_for_market") },
+          { key: "offered", label: t("fpo.active_bids") },
+          { key: "contracted", label: t("fpo.active_contracts") },
           { key: "draft", label: "Draft" },
         ].map((tab) => (
           <button
@@ -405,7 +411,7 @@ export function FPOLots() {
       {/* Lots Grid */}
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <LoadingState message="Loading lots..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : filteredLots.length === 0 ? (
         <Card className="text-center py-16 px-6 border-dashed border-2 border-gray-200">
@@ -413,9 +419,9 @@ export function FPOLots() {
             <div className="h-16 w-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
               <ShoppingBasket size={32} />
             </div>
-            <h2 className="text-xl font-bold text-gray-900">No Lots Found</h2>
+            <h2 className="text-xl font-bold text-gray-900">{t("common.none")}</h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              Create an aggregated lot and add smallholder harvest contributions to prepare bulk institutional freight consignments.
+              {t("fpo.dashboard_subtitle")}
             </p>
             <Button
               size="sm"
@@ -423,7 +429,7 @@ export function FPOLots() {
               icon={Plus}
               onClick={handleOpenCreateModal}
             >
-              Create New Lot
+              {t("fpo.create_lot")}
             </Button>
           </div>
         </Card>
@@ -455,9 +461,9 @@ export function FPOLots() {
                         className="rounded-xl shadow-xs shrink-0 border border-gray-200 mt-0.5"
                       />
                       <div>
-                        <h3 className="font-bold text-gray-900 text-lg">{lot.crop_name}</h3>
+                        <h3 className="font-bold text-gray-900 text-lg">{translateCrop(lot.crop_name, t)}</h3>
                         <p className="text-xs text-gray-500">
-                          Lot: <strong className="text-gray-800">{lot.lot_number}</strong>
+                          #{lot.lot_number}
                         </p>
                       </div>
                     </div>
@@ -476,19 +482,19 @@ export function FPOLots() {
 
                   <div className="grid grid-cols-2 gap-3 my-4 py-3 border-t border-b border-gray-100 text-xs">
                     <div>
-                      <span className="text-gray-400 block">Total Volume</span>
+                      <span className="text-gray-400 block">{t("common.quantity")}</span>
                       <span className="text-base font-bold text-gray-900">
-                        {Number(lot.total_quantity).toLocaleString()} {lot.unit}
+                        {Number(lot.total_quantity).toLocaleString()} {translateUnit(lot.unit, t)}
                       </span>
                       <span className="text-[11px] text-gray-500 block mt-0.5">
-                        Grade: {lot.quality_grade || "Grade A"}
+                        {t("common.grade")}: {translateGrade(lot.quality_grade || "Grade A", t)}
                       </span>
                     </div>
 
                     <div>
-                      <span className="text-gray-400 block">Target / Expected Rate</span>
+                      <span className="text-gray-400 block">{t("common.rate")}</span>
                       <span className="text-base font-bold text-emerald-700">
-                        {lot.expected_price ? `₹${Number(lot.expected_price).toLocaleString()} / ${lot.unit}` : "Market Rate"}
+                        {lot.expected_price ? `₹${Number(lot.expected_price).toLocaleString()} / ${translateUnit(lot.unit, t)}` : "Market"}
                       </span>
                       <span className="text-[11px] text-gray-400 block mt-0.5">
                         {lot.aggregation_center || "Regional Hub"}
@@ -499,7 +505,7 @@ export function FPOLots() {
 
                 <div className="pt-2 flex items-center justify-between gap-2 border-t border-gray-100 text-xs">
                   <Button size="xs" variant="outline" icon={Eye} onClick={() => handleViewLot(lot)}>
-                    Inspect Items
+                    {t("common.details")}
                   </Button>
 
                   <div className="flex items-center gap-1.5">
@@ -511,11 +517,11 @@ export function FPOLots() {
                           icon={PackagePlus}
                           onClick={() => handleOpenAddContribution(lot)}
                         >
-                          Add Produce
+                          + {t("fpo.aggregated_volume")}
                         </Button>
                         <Link to="/fpo/marketplace">
                           <Button size="xs" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                            Bid Demand
+                            {t("fpo.pool_and_bid")}
                           </Button>
                         </Link>
                       </>
@@ -529,7 +535,7 @@ export function FPOLots() {
                           icon={PackagePlus}
                           onClick={() => handleOpenAddContribution(lot)}
                         >
-                          Add Produce
+                          + {t("fpo.aggregated_volume")}
                         </Button>
                         <Button
                           size="xs"
@@ -538,7 +544,7 @@ export function FPOLots() {
                           icon={Trash2}
                           onClick={() => handleDeleteLot(lot.id, lot.lot_number)}
                         >
-                          Delete
+                          {t("common.delete")}
                         </Button>
                       </>
                     )}
@@ -546,7 +552,7 @@ export function FPOLots() {
                     {isOffered && (
                       <Link to="/fpo/offers">
                         <Button size="xs" className="bg-amber-600 hover:bg-amber-700 text-white">
-                          View Bids
+                          {t("fpo.active_bids")}
                         </Button>
                       </Link>
                     )}
@@ -554,7 +560,7 @@ export function FPOLots() {
                     {isContracted && (
                       <Link to="/fpo/contracts">
                         <Button size="xs" className="bg-emerald-700 hover:bg-emerald-800 text-white">
-                          View Contract
+                          {t("fpo.view_contracts")}
                         </Button>
                       </Link>
                     )}
@@ -570,7 +576,7 @@ export function FPOLots() {
       <Modal
         isOpen={isCreateModalOpen}
         onClose={handleCloseCreateModal}
-        title="Create New Aggregated Produce Lot"
+        title={t("fpo.create_lot")}
       >
         <form onSubmit={handleCreateLot} className="space-y-4">
           {createError && (
@@ -581,7 +587,7 @@ export function FPOLots() {
           )}
 
           <Input
-            label="Crop Name *"
+            label={`${t("crops.all_crops") || "Commodity"} *`}
             placeholder="e.g. Nashik Red Onion, Wheat, Tomato"
             value={lotForm.crop_name}
             onChange={(e) => {
@@ -593,7 +599,7 @@ export function FPOLots() {
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Custom Lot Number (Optional)"
+              label="Lot #"
               placeholder="Leave blank to auto-generate"
               value={lotForm.lot_number}
               onChange={(e) => {
@@ -603,28 +609,28 @@ export function FPOLots() {
               autoComplete="off"
             />
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Unit</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1">{t("common.quantity")}</label>
               <select
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
                 value={lotForm.unit}
                 onChange={(e) => setLotForm({ ...lotForm, unit: e.target.value })}
               >
-                <option value="quintal">Quintal</option>
-                <option value="tonne">Tonne</option>
-                <option value="kg">Kg</option>
+                <option value="quintal">{translateUnit("quintal", t)}</option>
+                <option value="tonne">{translateUnit("tonne", t)}</option>
+                <option value="kg">{translateUnit("kg", t)}</option>
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Quality Grade"
+              label={t("common.grade")}
               placeholder="e.g. Grade A, Grade B"
               value={lotForm.quality_grade}
               onChange={(e) => setLotForm({ ...lotForm, quality_grade: e.target.value })}
             />
             <Input
-              label="Expected Price (₹ / Unit)"
+              label={t("common.rate")}
               type="number"
               step="0.01"
               placeholder="e.g. 120"
@@ -634,25 +640,18 @@ export function FPOLots() {
           </div>
 
           <Input
-            label="Aggregation Hub / Depot"
+            label={t("common.location")}
             placeholder="e.g. Nashik Central Ag Depot"
             value={lotForm.aggregation_center}
             onChange={(e) => setLotForm({ ...lotForm, aggregation_center: e.target.value })}
           />
 
-          <Input
-            label="Lot Notes / Specs"
-            placeholder="e.g. Cold storage cured, moisture < 12%"
-            value={lotForm.description}
-            onChange={(e) => setLotForm({ ...lotForm, description: e.target.value })}
-          />
-
           <div className="flex justify-end gap-2 pt-3">
             <Button variant="outline" size="sm" type="button" onClick={handleCloseCreateModal}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" type="submit" disabled={creating}>
-              {creating ? "Creating..." : "Create Lot"}
+              {creating ? t("common.loading") : t("common.save")}
             </Button>
           </div>
         </form>
@@ -663,31 +662,31 @@ export function FPOLots() {
         <Modal
           isOpen={true}
           onClose={() => setSelectedLot(null)}
-          title={`Lot Inspection: ${selectedLot.lot_number} (${selectedLot.crop_name})`}
+          title={`${t("common.details")}: #${selectedLot.lot_number} (${translateCrop(selectedLot.crop_name, t)})`}
         >
           <div className="space-y-4">
             <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 text-xs grid grid-cols-2 gap-2">
               <div>
-                <span className="text-gray-400">Total Volume:</span>{" "}
-                <strong className="text-gray-900">{Number(selectedLot.total_quantity).toLocaleString()} {selectedLot.unit}</strong>
+                <span className="text-gray-400">{t("common.quantity")}:</span>{" "}
+                <strong className="text-gray-900">{Number(selectedLot.total_quantity).toLocaleString()} {translateUnit(selectedLot.unit, t)}</strong>
               </div>
               <div>
-                <span className="text-gray-400">Current Status:</span>{" "}
-                <strong className="capitalize text-emerald-800">{selectedLot.status}</strong>
+                <span className="text-gray-400">{t("common.status")}:</span>{" "}
+                <strong className="capitalize text-emerald-800">{translateStatus(selectedLot.status, t)}</strong>
               </div>
               <div>
-                <span className="text-gray-400">Quality Grade:</span>{" "}
-                <strong className="text-gray-900">{selectedLot.quality_grade || "Grade A"}</strong>
+                <span className="text-gray-400">{t("common.grade")}:</span>{" "}
+                <strong className="text-gray-900">{translateGrade(selectedLot.quality_grade || "Grade A", t)}</strong>
               </div>
               <div>
-                <span className="text-gray-400">Depot Hub:</span>{" "}
+                <span className="text-gray-400">{t("common.location")}:</span>{" "}
                 <strong className="text-gray-900">{selectedLot.aggregation_center || "N/A"}</strong>
               </div>
             </div>
 
             <div>
               <h4 className="font-bold text-gray-900 text-sm mb-2 flex items-center justify-between">
-                <span>Member Farmer Contributions Breakdown ({lotItems.length})</span>
+                <span>{t("fpo.farmer_members")} ({lotItems.length})</span>
                 {selectedLot.status === "aggregated" && (
                   <Button
                     size="xs"
@@ -699,16 +698,16 @@ export function FPOLots() {
                       handleOpenAddContribution(l);
                     }}
                   >
-                    Add More Produce
+                    + {t("fpo.aggregated_volume")}
                   </Button>
                 )}
               </h4>
 
               {loadingItems ? (
-                <div className="py-8 text-center text-xs text-gray-500">Loading item breakdown...</div>
+                <div className="py-8 text-center text-xs text-gray-500">{t("common.loading")}</div>
               ) : lotItems.length === 0 ? (
                 <div className="py-6 text-center text-xs text-gray-400 border border-dashed rounded-lg">
-                  No individual farmer contributions added to this lot yet.
+                  {t("common.none")}
                 </div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
@@ -716,24 +715,20 @@ export function FPOLots() {
                     <div key={item.id} className="p-3 bg-white border border-gray-200 rounded-lg text-xs flex items-center justify-between gap-3">
                       <div>
                         <p className="font-bold text-gray-900">
-                          {item.contributor_name || "Cooperative Member"}
-                        </p>
-                        <p className="text-gray-500 text-[11px] mt-0.5">
-                          {item.produce_id ? `KIRAN Listing #${item.produce_id}` : "Offline Member Contribution"}
-                          {item.notes && ` • ${item.notes}`}
+                          {item.contributor_name || t("common.farmer")}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3">
                         <span className="font-bold text-emerald-700 text-sm">
-                          {Number(item.quantity_contributed).toLocaleString()} {item.unit}
+                          {Number(item.quantity_contributed).toLocaleString()} {translateUnit(item.unit, t)}
                         </span>
 
                         {(selectedLot.status === "draft" || selectedLot.status === "aggregated") && (
                           <button
                             type="button"
                             className="text-red-500 hover:text-red-700 p-1"
-                            title="Remove contribution"
+                            title={t("common.delete")}
                             onClick={() => handleRemoveItem(selectedLot.id, item.id)}
                           >
                             <Trash2 size={14} />
@@ -748,7 +743,7 @@ export function FPOLots() {
 
             <div className="flex justify-end pt-2">
               <Button size="sm" variant="outline" onClick={() => setSelectedLot(null)}>
-                Close
+                {t("common.close")}
               </Button>
             </div>
           </div>
@@ -760,7 +755,7 @@ export function FPOLots() {
         <Modal
           isOpen={true}
           onClose={() => setIsAddContributionOpen(false)}
-          title={`Add Produce to ${contributionLot.lot_number} (${contributionLot.crop_name})`}
+          title={`#${contributionLot.lot_number} (${translateCrop(contributionLot.crop_name, t)})`}
         >
           <div className="space-y-4">
             <div className="flex border-b border-gray-200 text-xs font-semibold">
@@ -773,7 +768,7 @@ export function FPOLots() {
                 }`}
                 onClick={() => setContributionType("produce")}
               >
-                From Member Harvest Listings
+                KIRAN {t("common.farmer")}
               </button>
               <button
                 type="button"
@@ -784,26 +779,22 @@ export function FPOLots() {
                 }`}
                 onClick={() => setContributionType("offline")}
               >
-                Offline Farmer Direct Add
+                Offline {t("common.farmer")}
               </button>
             </div>
 
             {loadingAvailable ? (
-              <div className="py-8 text-center text-xs text-gray-500">Checking member harvest availability...</div>
+              <div className="py-8 text-center text-xs text-gray-500">{t("common.loading")}</div>
             ) : contributionType === "produce" ? (
               <form onSubmit={handleAddProduceContribution} className="space-y-3">
-                <p className="text-xs text-gray-500">
-                  Select available, unallocated harvest listings submitted by your enrolled members.
-                </p>
-
                 {availableProduce.length === 0 ? (
                   <div className="p-4 bg-amber-50 text-amber-800 rounded-lg text-xs">
-                    No unallocated harvest listings found for {contributionLot.crop_name}. Ensure member farmers have listed produce or use the Offline Direct Add tab.
+                    {t("common.none")}
                   </div>
                 ) : (
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Select Member Harvest Listing *
+                      {t("crops.all_crops") || "Commodity"} *
                     </label>
                     <select
                       className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
@@ -818,10 +809,10 @@ export function FPOLots() {
                       }}
                       required
                     >
-                      <option value="">-- Choose Harvest Listing --</option>
+                      <option value="">-- Choose Listing --</option>
                       {availableProduce.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.farmer_name} • {p.crop_name} • Available: {p.available_quantity} {p.unit}
+                          {p.farmer_name} • {translateCrop(p.crop_name, t)} • {p.available_quantity} {translateUnit(p.unit, t)}
                         </option>
                       ))}
                     </select>
@@ -829,7 +820,7 @@ export function FPOLots() {
                 )}
 
                 <Input
-                  label={`Quantity to Allocate (${contributionLot.unit}) *`}
+                  label={`${t("common.quantity")} (${translateUnit(contributionLot.unit, t)}) *`}
                   type="number"
                   step="0.01"
                   placeholder="e.g. 100"
@@ -840,7 +831,7 @@ export function FPOLots() {
 
                 <div className="flex justify-end gap-2 pt-2">
                   <Button variant="outline" size="sm" type="button" onClick={() => setIsAddContributionOpen(false)}>
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   <Button
                     size="sm"
@@ -848,19 +839,15 @@ export function FPOLots() {
                     type="submit"
                     disabled={addingContribution || !produceForm.produce_id}
                   >
-                    {addingContribution ? "Allocating..." : "Allocate to Lot"}
+                    {addingContribution ? t("common.loading") : t("common.confirm")}
                   </Button>
                 </div>
               </form>
             ) : (
               <form onSubmit={handleAddOfflineContribution} className="space-y-3">
-                <p className="text-xs text-gray-500">
-                  Record produce directly delivered to depot by an enrolled cooperative member.
-                </p>
-
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Select Enrolled Member *
+                    {t("common.farmer")} *
                   </label>
                   <select
                     className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
@@ -871,14 +858,14 @@ export function FPOLots() {
                     <option value="">-- Choose Member --</option>
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.member_name} ({m.membership_id || `ID #${m.id}`}) • {m.village || m.district || "Member"}
+                        {m.member_name} ({m.membership_id || `#${m.id}`})
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <Input
-                  label={`Delivered Quantity (${contributionLot.unit}) *`}
+                  label={`${t("common.quantity")} (${translateUnit(contributionLot.unit, t)}) *`}
                   type="number"
                   step="0.01"
                   placeholder="e.g. 50"
@@ -887,16 +874,9 @@ export function FPOLots() {
                   required
                 />
 
-                <Input
-                  label="Weighbridge / Lot Note"
-                  placeholder="e.g. Moisture 11%, Weighbridge Slip #441"
-                  value={offlineForm.notes}
-                  onChange={(e) => setOfflineForm({ ...offlineForm, notes: e.target.value })}
-                />
-
                 <div className="flex justify-end gap-2 pt-2">
                   <Button variant="outline" size="sm" type="button" onClick={() => setIsAddContributionOpen(false)}>
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   <Button
                     size="sm"
@@ -904,7 +884,7 @@ export function FPOLots() {
                     type="submit"
                     disabled={addingContribution || !offlineForm.member_id}
                   >
-                    {addingContribution ? "Adding..." : "Add to Lot"}
+                    {addingContribution ? t("common.loading") : t("common.save")}
                   </Button>
                 </div>
               </form>

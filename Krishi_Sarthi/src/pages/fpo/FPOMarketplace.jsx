@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -22,12 +23,18 @@ import {
   Package,
   Search,
 } from "lucide-react";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+} from "../../utils/translationHelpers";
 
 import { getEligibleLotsForRequirement } from "../../utils/lotUtils";
 
 export { getEligibleLotsForRequirement };
 
 export function FPOMarketplace() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [requirements, setRequirements] = useState([]);
   const [lots, setLots] = useState([]);
@@ -48,9 +55,9 @@ export function FPOMarketplace() {
     message: "",
   });
 
-  const loadMarketplaceData = async () => {
+  const loadMarketplaceData = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const [reqRes, lotsRes] = await Promise.all([
         api.get("/api/fpo/marketplace/requirements"),
@@ -59,8 +66,6 @@ export function FPOMarketplace() {
 
       setRequirements(reqRes.requirements || []);
 
-      // Use /api/fpo/lots as primary source for lots (contains status, crop_name, total_quantity, unit)
-      // Fallback to reqRes.eligible_lots if lotsRes returns empty
       const allLots = Array.isArray(lotsRes?.lots) && lotsRes.lots.length > 0
         ? lotsRes.lots
         : (Array.isArray(reqRes?.eligible_lots)
@@ -70,9 +75,9 @@ export function FPOMarketplace() {
       setLots(allLots);
     } catch (err) {
       console.error("Error loading marketplace data:", err);
-      setError(err.message || "Failed to load buyer requirements.");
+      setError(err.message || t("common.loading"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -86,7 +91,6 @@ export function FPOMarketplace() {
     setError(null);
     setOfferSuccess(null);
 
-    // Pick first eligible aggregated lot matching this requirement's crop
     const eligibleLots = getEligibleLotsForRequirement(req, lots);
     const firstEligible = eligibleLots.length > 0 ? eligibleLots[0] : null;
 
@@ -94,7 +98,7 @@ export function FPOMarketplace() {
       fpo_lot_id: firstEligible ? String(firstEligible.id) : "",
       offered_price: req.max_price ? String(req.max_price) : (firstEligible?.expected_price ? String(firstEligible.expected_price) : ""),
       quantity: req.quantity ? String(req.quantity) : (firstEligible?.total_quantity ? String(firstEligible.total_quantity) : ""),
-      message: `FPO Collective offer for ${req.crop_name} consignment.`,
+      message: `FPO Collective offer for ${translateCrop(req.crop_name, t)} consignment.`,
     });
   };
 
@@ -131,8 +135,8 @@ export function FPOMarketplace() {
         message: bidForm.message ? bidForm.message.trim() : null,
       });
 
-      setOfferSuccess("Marketplace offer submitted successfully! The linked lot is now in 'offered' status.");
-      await loadMarketplaceData();
+      setOfferSuccess("Marketplace offer submitted successfully!");
+      await loadMarketplaceData({ silent: true });
       setTimeout(() => {
         setBiddingReq(null);
         navigate("/fpo/offers");
@@ -145,7 +149,6 @@ export function FPOMarketplace() {
     }
   };
 
-  // Dynamic list of unique crop names extracted from available open buyer requirements
   const dynamicCrops = useMemo(() => {
     const cropSet = new Set();
     requirements.forEach((req) => {
@@ -155,8 +158,6 @@ export function FPOMarketplace() {
     return Array.from(cropSet).sort((a, b) => a.localeCompare(b));
   }, [requirements]);
 
-  // Set of normalized crop names that the FPO currently has active/listed on the marketplace
-  // (lots in 'aggregated' status ready for offers, or 'offered' status actively on market)
   const listedLotCrops = useMemo(() => {
     const crops = new Set();
     lots.forEach((lot) => {
@@ -169,11 +170,9 @@ export function FPOMarketplace() {
     return crops;
   }, [lots]);
 
-  // Multi-tier filtering & sorting pipeline
   const filteredRequirements = useMemo(() => {
     let list = [...requirements];
 
-    // 1. Text Search Filter (Crop name, Buyer company name, Location)
     const q = searchTerm.toLowerCase().trim();
     if (q) {
       list = list.filter((req) => {
@@ -185,7 +184,6 @@ export function FPOMarketplace() {
       });
     }
 
-    // 2. Crop Dropdown Filter
     if (cropFilter !== "all") {
       const targetCrop = cropFilter.trim().toLowerCase();
       list = list.filter((req) => {
@@ -194,16 +192,12 @@ export function FPOMarketplace() {
       });
     }
 
-    // 3. Buyer Filter
     if (buyerFilter === "for_lots") {
-      // "For Your Listed Lots": Matches requirement crop against FPO's actual active/listed lots
       list = list.filter((req) => {
         const c = String(req.crop_name || "").trim().toLowerCase();
         return listedLotCrops.has(c);
       });
     } else if (buyerFilter === "best") {
-      // "Best Buyers": Ordered by maximum budget ceiling price (max_price) descending
-      // (Highest paying enterprise buyers first). If max_price is tied, larger quantity first.
       list.sort((a, b) => {
         const priceA = parseFloat(a.max_price) || 0;
         const priceB = parseFloat(b.max_price) || 0;
@@ -238,24 +232,24 @@ export function FPOMarketplace() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              Institutional Buyer Requirements
+              {t("fpo.marketplace_title")}
             </h1>
             <Badge variant="emerald" dot>
-              Live Exchange
+              {t("fpo.corporate_demand")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Verified enterprise procurement demand. Connect your aggregated smallholder lots directly to commercial buyers.
+            {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadMarketplaceData}>
-            Refresh
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => loadMarketplaceData({ silent: true })}>
+            {t("common.refresh")}
           </Button>
           <Link to="/fpo/offers">
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-              View Submitted Bids
+              {t("fpo.active_bids")}
             </Button>
           </Link>
         </div>
@@ -268,7 +262,7 @@ export function FPOMarketplace() {
         </div>
       )}
 
-      {/* Search & Filter Controls: [ Search ] [ Buyer Filter ▼ ] [ Crop Filter ▼ ] */}
+      {/* Search & Filter Controls */}
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-gray-200 shadow-xs space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           {/* Search Input */}
@@ -278,7 +272,7 @@ export function FPOMarketplace() {
             </div>
             <input
               type="text"
-              placeholder="Search by crop, buyer company, or destination hub..."
+              placeholder={t("common.search")}
               className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 shadow-xs"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -295,9 +289,9 @@ export function FPOMarketplace() {
                 value={buyerFilter}
                 onChange={(e) => setBuyerFilter(e.target.value)}
               >
-                <option value="all">All Buyers</option>
-                <option value="best">Best Buyers (Highest Price)</option>
-                <option value="for_lots">For Your Listed Lots</option>
+                <option value="all">{t("common.all")} {t("common.buyer")}</option>
+                <option value="best">Highest Rate</option>
+                <option value="for_lots">{t("fpo.aggregated_lots")}</option>
               </select>
               <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-400">
                 <span className="text-xs">▼</span>
@@ -315,10 +309,10 @@ export function FPOMarketplace() {
                 value={cropFilter}
                 onChange={(e) => setCropFilter(e.target.value)}
               >
-                <option value="all">All Crops ({dynamicCrops.length})</option>
+                <option value="all">{t("crops.all_crops") || "All Crops"} ({dynamicCrops.length})</option>
                 {dynamicCrops.map((crop) => (
                   <option key={crop} value={crop}>
-                    {crop}
+                    {translateCrop(crop, t)}
                   </option>
                 ))}
               </select>
@@ -332,27 +326,7 @@ export function FPOMarketplace() {
         {/* Active Filter Indicators */}
         {(searchTerm || buyerFilter !== "all" || cropFilter !== "all") && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 text-xs text-gray-600">
-            <span className="font-semibold text-gray-700">Active Filters:</span>
-            {buyerFilter === "best" && (
-              <Badge variant="blue" className="text-[11px]">
-                Best Buyers (Highest Price)
-              </Badge>
-            )}
-            {buyerFilter === "for_lots" && (
-              <Badge variant="emerald" className="text-[11px]">
-                For Your Listed Lots ({listedLotCrops.size} active crops)
-              </Badge>
-            )}
-            {cropFilter !== "all" && (
-              <Badge variant="gray" className="text-[11px]">
-                Crop: {cropFilter}
-              </Badge>
-            )}
-            {searchTerm && (
-              <Badge variant="gray" className="text-[11px]">
-                Search: "{searchTerm}"
-              </Badge>
-            )}
+            <span className="font-semibold text-gray-700">{t("common.filter")}:</span>
             <button
               type="button"
               onClick={() => {
@@ -362,7 +336,7 @@ export function FPOMarketplace() {
               }}
               className="text-emerald-700 hover:text-emerald-800 underline text-xs ml-auto cursor-pointer font-medium"
             >
-              Reset Filters
+              {t("common.reset")}
             </button>
           </div>
         )}
@@ -371,7 +345,7 @@ export function FPOMarketplace() {
       {/* Requirements List */}
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <LoadingState message="Scanning marketplace requirements..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : filteredRequirements.length === 0 ? (
         <Card className="text-center py-16 px-6 border-dashed border-2 border-gray-200">
@@ -380,18 +354,10 @@ export function FPOMarketplace() {
               <Store size={32} />
             </div>
             <h2 className="text-xl font-bold text-gray-900">
-              {buyerFilter === "for_lots" && listedLotCrops.size === 0
-                ? "No Listed Lots to Match"
-                : searchTerm || buyerFilter !== "all" || cropFilter !== "all"
-                ? "No Matching Demands Found"
-                : "No Open Buyer Demands Listed"}
+              {t("common.none")}
             </h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              {buyerFilter === "for_lots" && listedLotCrops.size === 0
-                ? "You currently do not have any aggregated or offered produce lots listed. Aggregate member produce in Produce Lots to unlock automatic demand matching."
-                : buyerFilter === "for_lots"
-                ? `No open buyer demands currently match your listed lots (${Array.from(listedLotCrops).join(", ")}). You can switch the Buyer Filter to "All Buyers" to explore other crops.`
-                : "When institutional buyers publish crop procurement needs, they will appear here with target quantities, quality specs, and delivery destinations."}
+              {t("fpo.dashboard_subtitle")}
             </p>
             {(searchTerm || buyerFilter !== "all" || cropFilter !== "all") && (
               <Button
@@ -403,7 +369,7 @@ export function FPOMarketplace() {
                   setCropFilter("all");
                 }}
               >
-                Clear All Filters
+                {t("common.reset")}
               </Button>
             )}
           </div>
@@ -428,32 +394,32 @@ export function FPOMarketplace() {
                         className="rounded-xl shadow-xs shrink-0 border border-gray-200 mt-0.5"
                       />
                       <div>
-                        <h3 className="font-bold text-gray-900 text-lg">{req.crop_name}</h3>
+                        <h3 className="font-bold text-gray-900 text-lg">{translateCrop(req.crop_name, t)}</h3>
                         <p className="text-xs text-gray-500">
-                          Buyer: <strong className="text-gray-800">{req.buyer_name || "Enterprise Buyer"}</strong>
+                          {t("common.buyer")}: <strong className="text-gray-800">{req.buyer_name || t("common.buyer")}</strong>
                         </p>
                       </div>
                     </div>
-                    <Badge variant="blue">{req.quality_grade || "Grade A"}</Badge>
+                    <Badge variant="blue">{translateGrade(req.quality_grade || "Grade A", t)}</Badge>
                   </div>
 
                   <div className="space-y-1.5 my-3 py-2 border-t border-b border-gray-100 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Target Demand:</span>
+                      <span className="text-gray-400">{t("buyer_requirements.quantityNeeded")}:</span>
                       <span className="font-bold text-gray-800">
-                        {Number(req.quantity).toLocaleString()} {req.unit}
+                        {Number(req.quantity).toLocaleString()} {translateUnit(req.unit, t)}
                       </span>
                     </div>
 
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Buyer Budget Ceiling:</span>
+                      <span className="text-gray-400">{t("buyer_requirements.targetPrice")}:</span>
                       <span className="font-bold text-emerald-700">
-                        ₹{Number(req.max_price || 0).toLocaleString()} / {req.unit}
+                        ₹{Number(req.max_price || 0).toLocaleString()} / {translateUnit(req.unit, t)}
                       </span>
                     </div>
 
                     <div className="flex justify-between items-center">
-                      <span className="text-gray-400">Delivery Destination:</span>
+                      <span className="text-gray-400">{t("buyer_requirements.warehouseLocation")}:</span>
                       <span className="font-medium text-gray-700 flex items-center gap-1">
                         <MapPin size={11} className="text-gray-400" />
                         {req.location || "Regional Hub"}
@@ -462,7 +428,7 @@ export function FPOMarketplace() {
 
                     {req.required_by && (
                       <div className="flex justify-between items-center">
-                        <span className="text-gray-400">Required By:</span>
+                        <span className="text-gray-400">{t("buyer_requirements.requiredBy")}:</span>
                         <span className="text-gray-600 flex items-center gap-1">
                           <Calendar size={11} className="text-gray-400" />
                           {new Date(req.required_by).toLocaleDateString()}
@@ -475,30 +441,30 @@ export function FPOMarketplace() {
                   <div className="p-2.5 rounded-lg bg-gray-50 border border-gray-100 text-xs mb-3">
                     <div className="flex items-center gap-1.5 text-gray-700 font-semibold mb-1">
                       <Package size={13} className="text-emerald-600" />
-                      <span>Your Aggregated Lots:</span>
+                      <span>{t("fpo.aggregated_lots")}:</span>
                     </div>
                     {hasLots ? (
                       <p className="text-[11px] text-emerald-800">
-                        {eligibleLots.length} ready aggregated lot(s) for {req.crop_name}:{" "}
+                        {eligibleLots.length} ready lot(s):{" "}
                         <strong>{eligibleLots.map((l) => l.lot_number).join(", ")}</strong>
                       </p>
                     ) : (
                       <p className="text-[11px] text-gray-400">
-                        No aggregated lot matching {req.crop_name}. Create an aggregated lot in Produce Lots first.
+                        {t("common.none")}
                       </p>
                     )}
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                  <span className="text-gray-400">Demand #{req.id}</span>
+                  <span className="text-gray-400">#{req.id}</span>
                   <Button
                     size="sm"
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                     icon={Send}
                     onClick={() => handleOpenBid(req)}
                   >
-                    Submit Bidding Offer
+                    {t("fpo.pool_and_bid")}
                   </Button>
                 </div>
               </Card>
@@ -512,7 +478,7 @@ export function FPOMarketplace() {
         <Modal
           isOpen={true}
           onClose={() => setBiddingReq(null)}
-          title={`Submit FPO Offer: ${biddingReq.crop_name}`}
+          title={`${t("fpo.submit_bid")}: ${translateCrop(biddingReq.crop_name, t)}`}
         >
           <form onSubmit={handleSubmitOffer} className="space-y-4">
             {offerSuccess && (
@@ -524,22 +490,19 @@ export function FPOMarketplace() {
 
             <div className="bg-blue-50/60 p-3 rounded-xl border border-blue-100 text-xs space-y-1 text-gray-700">
               <p>
-                <strong>Buyer:</strong> {biddingReq.buyer_name || "Enterprise Buyer"}
+                <strong>{t("common.buyer")}:</strong> {biddingReq.buyer_name || t("common.buyer")}
               </p>
               <p>
-                <strong>Demand Volume:</strong> {biddingReq.quantity} {biddingReq.unit}
+                <strong>{t("buyer_requirements.quantityNeeded")}:</strong> {biddingReq.quantity} {translateUnit(biddingReq.unit, t)}
               </p>
               <p>
-                <strong>Ceiling Price:</strong> ₹{biddingReq.max_price || "Market rate"} / {biddingReq.unit}
-              </p>
-              <p>
-                <strong>Destination:</strong> {biddingReq.location || "Regional Hub"}
+                <strong>{t("buyer_requirements.targetPrice")}:</strong> ₹{biddingReq.max_price || "Market"} / {translateUnit(biddingReq.unit, t)}
               </p>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">
-                Select Your Aggregated Lot *
+                {t("fpo.aggregated_lots")} *
               </label>
               <select
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
@@ -557,44 +520,24 @@ export function FPOMarketplace() {
                 }}
                 required
               >
-                <option value="">-- Choose Aggregated Lot --</option>
+                <option value="">-- Choose Lot --</option>
                 {activeEligibleLots.length > 0 ? (
                   activeEligibleLots.map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.lot_number} ({l.total_quantity} {l.unit || "quintal"} available)
+                      {l.lot_number} ({l.total_quantity} {translateUnit(l.unit || "quintal", t)})
                     </option>
                   ))
                 ) : (
                   <option value="" disabled>
-                    No aggregated lots available for {biddingReq.crop_name}
+                    {t("common.none")}
                   </option>
                 )}
               </select>
             </div>
 
-            {selectedLot && (
-              <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-emerald-800">Selected Lot:</span>{" "}
-                  <strong className="font-mono">{selectedLot.lot_number}</strong>
-                  {selectedLot.quality_grade && (
-                    <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
-                      {selectedLot.quality_grade}
-                    </span>
-                  )}
-                </div>
-                <div className="text-right">
-                  <span className="text-emerald-700 text-[11px] block">Aggregated Volume:</span>
-                  <strong className="text-emerald-900">
-                    {selectedLot.total_quantity} {selectedLot.unit || "quintal"}
-                  </strong>
-                </div>
-              </div>
-            )}
-
             <div className="grid grid-cols-2 gap-3">
               <Input
-                label={`Offer Volume (${biddingReq.unit || "quintal"}) *`}
+                label={`${t("buyer_requirements.quantityNeeded")} (${translateUnit(biddingReq.unit || "quintal", t)}) *`}
                 type="number"
                 step="0.01"
                 placeholder="e.g. 40"
@@ -605,7 +548,7 @@ export function FPOMarketplace() {
               />
 
               <Input
-                label={`Offer Rate (₹ / ${biddingReq.unit || "quintal"}) *`}
+                label={`${t("common.rate")} (₹ / ${translateUnit(biddingReq.unit || "quintal", t)}) *`}
                 type="number"
                 step="0.01"
                 placeholder="e.g. 4000"
@@ -617,15 +560,15 @@ export function FPOMarketplace() {
             </div>
 
             <Input
-              label="Consignment Message & Quality Specs"
-              placeholder="e.g. Farm gate harvested, sorted Grade A plantation coffee."
+              label={t("common.details")}
+              placeholder="e.g. Farm gate harvested, sorted Grade A"
               value={bidForm.message}
               onChange={(e) => setBidForm({ ...bidForm, message: e.target.value })}
             />
 
             <div className="flex justify-end gap-2 pt-3">
               <Button variant="outline" size="sm" type="button" onClick={() => setBiddingReq(null)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
                 size="sm"
@@ -633,7 +576,7 @@ export function FPOMarketplace() {
                 type="submit"
                 disabled={isSubmitDisabled}
               >
-                {submittingOffer ? "Submitting Offer..." : "Submit Offer to Buyer"}
+                {submittingOffer ? t("common.loading") : t("fpo.submit_bid")}
               </Button>
             </div>
           </form>

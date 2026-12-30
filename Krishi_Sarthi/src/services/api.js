@@ -5,7 +5,20 @@ async function request(endpoint, options = {}) {
   if (!cleanEndpoint.startsWith("http") && !cleanEndpoint.startsWith("/api") && !cleanEndpoint.startsWith("/price")) {
     cleanEndpoint = cleanEndpoint.startsWith("/") ? `/api${cleanEndpoint}` : `/api/${cleanEndpoint}`;
   }
-  const url = cleanEndpoint.startsWith("http") ? cleanEndpoint : `${BASE_URL}${cleanEndpoint}`;
+  let url = cleanEndpoint.startsWith("http") ? cleanEndpoint : `${BASE_URL}${cleanEndpoint}`;
+
+  if (options.params && typeof options.params === "object") {
+    const searchParams = new URLSearchParams();
+    for (const [key, value] of Object.entries(options.params)) {
+      if (value !== undefined && value !== null) {
+        searchParams.append(key, String(value));
+      }
+    }
+    const queryString = searchParams.toString();
+    if (queryString) {
+      url += (url.includes("?") ? "&" : "?") + queryString;
+    }
+  }
 
   const token = localStorage.getItem("token");
 
@@ -47,6 +60,11 @@ async function request(endpoint, options = {}) {
     const error = new Error(message);
     error.status = response.status;
     error.data = data;
+    error.response = {
+      status: response.status,
+      data: data,
+      headers: response.headers,
+    };
     throw error;
   }
 

@@ -1,4 +1,5 @@
 import db from "../config/db.js";
+import { getTodayIST, isRequirementExpired } from "../jobs/requirementExpiryJob.js";
 
 /**
  * Helper to fetch the FPO profile associated with a user ID.
@@ -1770,7 +1771,7 @@ export const getMarketplaceRequirements = async (req, res) => {
                 br.unit,
                 br.quality_grade,
                 br.max_price,
-                br.required_by,
+                DATE_FORMAT(br.required_by, '%Y-%m-%d') AS required_by,
                 br.location,
                 br.status,
                 br.created_at,
@@ -1781,8 +1782,9 @@ export const getMarketplaceRequirements = async (req, res) => {
             FROM buyer_requirements br
             LEFT JOIN users u ON br.buyer_id = u.id
             WHERE br.status = 'open'
+              AND (br.required_by IS NULL OR br.required_by >= ?)
         `;
-        const queryParams = [fpo.id];
+        const queryParams = [fpo.id, getTodayIST()];
 
         if (crop && crop.trim()) {
             query += " AND br.crop_name LIKE ?";
@@ -1920,7 +1922,11 @@ export const createMarketplaceOffer = async (req, res) => {
 
         // 3. Lock and verify Buyer Requirement
         const [requirements] = await conn.query(
-            "SELECT * FROM buyer_requirements WHERE id = ? FOR UPDATE",
+            `SELECT id, buyer_id, crop_name, unit, status,
+                    DATE_FORMAT(required_by, '%Y-%m-%d') AS required_by
+             FROM buyer_requirements
+             WHERE id = ?
+             FOR UPDATE`,
             [requirement_id]
         );
 
@@ -1936,6 +1942,13 @@ export const createMarketplaceOffer = async (req, res) => {
             await conn.rollback();
             return res.status(400).json({
                 message: `This buyer requirement is no longer open for offers (status: '${requirement.status}')`
+            });
+        }
+
+        if (isRequirementExpired(requirement.required_by, getTodayIST())) {
+            await conn.rollback();
+            return res.status(400).json({
+                message: `This buyer requirement has expired (Required Until: ${requirement.required_by}). New offers cannot be submitted.`
             });
         }
 

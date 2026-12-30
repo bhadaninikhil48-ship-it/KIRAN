@@ -13,7 +13,7 @@ router.post("/login", login);
 router.get("/me", protect, async (req, res) => {
     try {
         const [users] = await db.query(
-            "SELECT id, name, email, role FROM users WHERE id = ?",
+            "SELECT id, name, email, role, avatar FROM users WHERE id = ?",
             [req.user.id]
         );
 
@@ -31,6 +31,31 @@ router.get("/me", protect, async (req, res) => {
     } catch (error) {
         console.error("Get current user error:", error);
 
+        res.status(500).json({
+            message: "Server error"
+        });
+    }
+});
+
+router.put("/profile", protect, async (req, res) => {
+    try {
+        const { name, avatar } = req.body;
+        await db.query(
+            "UPDATE users SET name = COALESCE(?, name), avatar = COALESCE(?, avatar) WHERE id = ?",
+            [name || null, avatar !== undefined ? avatar : null, req.user.id]
+        );
+
+        const [users] = await db.query(
+            "SELECT id, name, email, role, avatar FROM users WHERE id = ?",
+            [req.user.id]
+        );
+
+        res.json({
+            message: "Profile updated successfully",
+            user: users[0]
+        });
+    } catch (error) {
+        console.error("Update profile error:", error);
         res.status(500).json({
             message: "Server error"
         });

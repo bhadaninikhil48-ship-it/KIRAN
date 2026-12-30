@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Star,
   AlertCircle,
@@ -12,8 +13,68 @@ import { Badge } from "../components/ui/Badge";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Button } from "../components/ui/Button";
 import { Select } from "../components/ui/Select";
+import {
+  translateCrop,
+  translateLocation,
+  translateUnit,
+  translateStatus,
+} from "../utils/translationHelpers";
+
+// Helper to localize issue categories
+const translateIssueType = (type, t) => {
+  if (!type) return "";
+  const map = {
+    "Payment Delay": t("support.issue_payment_delay", "Payment Delay"),
+    "Delayed Transport Detention": t("support.issue_transport_detention", "Delayed Transport Detention"),
+    "Weighment Discrepancy": t("support.issue_weighment_discrepancy", "Weighment Discrepancy"),
+    "Crop Quality Downgrade": t("support.issue_quality_downgrade", "Crop Quality Downgrade"),
+    "Transport Damage": t("support.issue_transport_damage", "Transport Damage"),
+  };
+  return map[type] || t(`support.issue_${type.toLowerCase().replace(/\s+/g, "_")}`, type);
+};
+
+// Helper to localize resolution status / ETA strings
+const translateResolution = (eta, t) => {
+  if (!eta || typeof eta !== "string") return eta || "";
+  const trimmed = eta.trim();
+  if (trimmed === "Within 24 Hours") {
+    return t("support.res_within_24h", "Within 24 Hours");
+  }
+  const compMatch = trimmed.match(/^Compensated\s+₹([\d,]+)$/i);
+  if (compMatch) {
+    return t("support.res_compensated", "Compensated ₹{{amount}}", { amount: compMatch[1] });
+  }
+  const weightMatch = trimmed.match(/^Weight Rectified\s*\((.+?)\s*adjustment\)$/i);
+  if (weightMatch) {
+    return t("support.res_weight_rectified", "Weight Rectified ({{weight}} adjustment)", { weight: weightMatch[1] });
+  }
+  return eta;
+};
+
+// Helper to localize dates
+const translateDate = (dateStr, t, lang) => {
+  if (!dateStr || typeof dateStr !== "string") return dateStr || "";
+  if (dateStr.trim().toLowerCase() === "today") {
+    return t("common.today", "Today");
+  }
+  try {
+    const d = new Date(dateStr);
+    if (!isNaN(d.getTime())) {
+      const localeCode = lang === "hi" ? "hi-IN" : lang === "mr" ? "mr-IN" : "en-IN";
+      return d.toLocaleDateString(localeCode, {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    }
+  } catch (e) {
+    // fallback
+  }
+  return dateStr;
+};
 
 export function TrustSupport() {
+  const { t, i18n } = useTranslation();
   const [buyerRating, setBuyerRating] = useState(4);
   const [buyerHoverRating, setBuyerHoverRating] = useState(0);
   const [buyerRatingSubmitted, setBuyerRatingSubmitted] = useState(false);
@@ -81,16 +142,16 @@ export function TrustSupport() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-            Trust, Ratings & Dispute Support
+            {t("support.title")}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Escrow protection, impartial quality dispute resolution, and counterpart trust ratings.
+            {t("support.subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Badge variant="emerald" dot>
-            Kisan Ombudsman Active
+            {t("support.ombudsman_active")}
           </Badge>
         </div>
       </div>
@@ -103,12 +164,12 @@ export function TrustSupport() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-bold text-gray-900">
-                  Rate Your Buyer
+                  {t("support.rate_buyer")}
                 </h3>
-                <Badge variant="emerald">Recent Deal</Badge>
+                <Badge variant="emerald">{t("support.recent_deal")}</Badge>
               </div>
               <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                FreshMart Logistics • Order #KS-TXN-2026-0482
+                FreshMart Logistics • {t("support.order_prefix", "Order")} #KS-TXN-2026-0482
               </p>
             </div>
             <div className="h-9 w-9 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -118,7 +179,7 @@ export function TrustSupport() {
 
           <div className="mt-4 pt-4 border-t border-gray-100 space-y-3">
             <span className="text-xs text-gray-500 block">
-              How satisfied were you with weighment accuracy and payment speed?
+              {t("support.rate_question")}
             </span>
 
             {/* Interactive Stars */}
@@ -127,7 +188,7 @@ export function TrustSupport() {
                 <button
                   key={star}
                   type="button"
-                  aria-label={`Rate ${star} star`}
+                  aria-label={t("support.rate_star_aria", "Rate {{star}} star", { star })}
                   onMouseEnter={() => setBuyerHoverRating(star)}
                   onMouseLeave={() => setBuyerHoverRating(0)}
                   onClick={() => {
@@ -148,19 +209,12 @@ export function TrustSupport() {
               ))}
               <span className="ml-2 text-xs font-bold text-gray-700">
                 {buyerRating}/5
-                {buyerRating === 5
-                  ? " (Excellent)"
-                  : buyerRating === 4
-                  ? " (Very Good)"
-                  : buyerRating === 3
-                  ? " (Satisfactory)"
-                  : " (Needs Attention)"}
               </span>
             </div>
 
             {buyerRatingSubmitted && (
               <p className="text-xs text-emerald-700 font-medium flex items-center gap-1">
-                <CheckCircle2 size={14} /> Buyer trust score updated successfully!
+                <CheckCircle2 size={14} /> {t("support.rating_saved")}
               </p>
             )}
           </div>
@@ -172,12 +226,12 @@ export function TrustSupport() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-bold text-gray-900">
-                  Rate Consignment Transporter
+                  {t("support.rate_transporter")}
                 </h3>
-                <Badge variant="blue">Logistics Partner</Badge>
+                <Badge variant="blue">{t("support.logistics_partner", "Logistics Partner")}</Badge>
               </div>
               <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                Malwa Kisan Express (Truck MP-09-AB-1234)
+                Malwa Kisan Express ({t("support.truck", "Truck")} MP-09-AB-1234)
               </p>
             </div>
             <div className="h-9 w-9 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center">
@@ -187,7 +241,7 @@ export function TrustSupport() {
 
           <div className="mt-4 pt-4 border-t border-gray-100 space-y-3">
             <span className="text-xs text-gray-500 block">
-              Vehicle hygiene, transit temperature, and on-time farmgate arrival:
+              {t("support.rate_transporter_q")}
             </span>
 
             {/* Interactive Stars */}
@@ -196,7 +250,7 @@ export function TrustSupport() {
                 <button
                   key={star}
                   type="button"
-                  aria-label={`Rate transporter ${star} star`}
+                  aria-label={t("support.rate_transporter_star_aria", "Rate transporter {{star}} star", { star })}
                   onMouseEnter={() => setTransporterHoverRating(star)}
                   onMouseLeave={() => setTransporterHoverRating(0)}
                   onClick={() => {
@@ -216,13 +270,13 @@ export function TrustSupport() {
                 </button>
               ))}
               <span className="ml-2 text-xs font-bold text-gray-700">
-                {transporterRating}/5 (On-time Delivery)
+                {transporterRating}/5
               </span>
             </div>
 
             {transporterSubmitted && (
               <p className="text-xs text-emerald-700 font-medium flex items-center gap-1">
-                <CheckCircle2 size={14} /> Transporter rating logged to FPO driver ledger.
+                <CheckCircle2 size={14} /> {t("support.rating_saved")}
               </p>
             )}
           </div>
@@ -235,12 +289,12 @@ export function TrustSupport() {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-base sm:text-lg font-bold text-gray-900">
-                Dispute Resolution & Grievance Cell
+                {t("support.raise_complaint")}
               </h3>
-              <Badge variant="amber">Toll Free 1800-180-1551</Badge>
+              <Badge variant="amber">{t("support.toll_free")} {t("sidebar.helpdesk_number")}</Badge>
             </div>
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-              Report payment delays, produce grading disputes, or transit damages for immediate mediation.
+              {t("support.complaint_subtitle")}
             </p>
           </div>
 
@@ -250,7 +304,7 @@ export function TrustSupport() {
             onClick={() => setShowComplaint((prev) => !prev)}
             icon={AlertCircle}
           >
-            {showComplaint ? "Close Form" : "Raise a Complaint"}
+            {showComplaint ? t("common.close") : t("support.raise_complaint")}
           </Button>
         </div>
 
@@ -259,50 +313,49 @@ export function TrustSupport() {
           <form onSubmit={handleComplaintSubmit} className="pt-4 space-y-4 text-xs sm:text-sm">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Select
-                label="Associated Transaction"
+                label={t("support.transaction_ref")}
                 value={txnRef}
                 onChange={(e) => setTxnRef(e.target.value)}
                 required
               >
-                <option value="KS-TXN-2026-0482">#KS-TXN-2026-0482 (FreshMart • Tomato)</option>
-                <option value="KS-TXN-2026-0410">#KS-TXN-2026-0410 (Indore Mandi • 500kg)</option>
-                <option value="General">General / Platform Issue</option>
+                <option value="KS-TXN-2026-0482">#KS-TXN-2026-0482 (FreshMart • {translateCrop("Tomato", t)})</option>
+                <option value="KS-TXN-2026-0410">#KS-TXN-2026-0410 ({translateLocation("Indore", t)} {t("support.mandi_suffix", "Mandi")} • 500 {translateUnit("kg", t)})</option>
+                <option value="General">{t("support.general_issue", "General / Platform Issue")}</option>
               </Select>
 
               <Select
-                label="Dispute Category"
+                label={t("support.issue_category")}
                 value={issueType}
                 onChange={(e) => setIssueType(e.target.value)}
                 required
               >
-                <option value="Payment Delay">Payment Settlement Delay</option>
-                <option value="Weighment Discrepancy">Weighment Discrepancy at Hub</option>
-                <option value="Crop Quality Downgrade">Unjust Quality Downgrade</option>
-                <option value="Transport Damage">In-transit Damage / Spoilage</option>
-                <option value="Buyer Non-response">Buyer Cancelled / Unresponsive</option>
+                <option value="Payment Delay">{t("support.issue_payment_delay", "Payment Delay")}</option>
+                <option value="Weighment Discrepancy">{t("support.issue_weighment_discrepancy", "Weighment Discrepancy")}</option>
+                <option value="Crop Quality Downgrade">{t("support.issue_quality_downgrade", "Crop Quality Downgrade")}</option>
+                <option value="Transport Damage">{t("support.issue_transport_damage", "Transport Damage")}</option>
               </Select>
 
               <Select
-                label="Urgency Level"
+                label={t("support.urgency_level")}
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value)}
               >
-                <option value="High">High (Perishable Produce)</option>
-                <option value="Critical">Critical (Funds Escrow Issue)</option>
-                <option value="Normal">Normal Inquiry</option>
+                <option value="High">{t("support.urgency_high", "High")}</option>
+                <option value="Critical">{t("support.urgency_critical", "Critical")}</option>
+                <option value="Normal">{t("support.urgency_normal", "Normal")}</option>
               </Select>
             </div>
 
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5">
-                Detailed Description of Dispute
+                {t("support.issue_details")}
               </label>
               <textarea
                 rows={3}
                 required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="State exact details (e.g. Tomato weight verified at 800 kg on farm digital scale, but receiving dock logged 760 kg)..."
+                placeholder={t("support.details_placeholder", "State exact details...")}
                 className="w-full rounded-lg border border-gray-300 p-3 text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
               />
             </div>
@@ -314,7 +367,7 @@ export function TrustSupport() {
                 size="sm"
                 onClick={() => setShowComplaint(false)}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
                 type="submit"
@@ -322,7 +375,7 @@ export function TrustSupport() {
                 className="bg-red-600 hover:bg-red-700 text-white"
                 icon={Send}
               >
-                Submit Formal Complaint
+                {t("support.submit_ticket")}
               </Button>
             </div>
           </form>
@@ -333,29 +386,22 @@ export function TrustSupport() {
           <div className="mt-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm space-y-2">
             <div className="flex items-center gap-2 text-emerald-800 font-bold">
               <CheckCircle2 size={18} className="text-emerald-600" />
-              <span>Complaint Submitted Successfully</span>
+              <span>{t("support.ticket_received")}</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-emerald-200/80 text-emerald-900">
               <div>
-                <span className="text-emerald-700 text-[11px] block">Reference ID:</span>
+                <span className="text-emerald-700 text-[11px] block">{t("support.ticket_id")}:</span>
                 <strong className="font-mono">{submittedTicket.id}</strong>
               </div>
               <div>
-                <span className="text-emerald-700 text-[11px] block">Status:</span>
-                <span className="font-bold text-blue-700">{submittedTicket.status}</span>
+                <span className="text-emerald-700 text-[11px] block">{t("common.status")}:</span>
+                <span className="font-bold text-blue-700">{translateStatus(submittedTicket.status, t)}</span>
               </div>
               <div>
-                <span className="text-emerald-700 text-[11px] block">Resolution SLA:</span>
-                <span>{submittedTicket.eta}</span>
-              </div>
-              <div>
-                <span className="text-emerald-700 text-[11px] block">Assigned Mediator:</span>
-                <span>FPO Grievance Desk</span>
+                <span className="text-emerald-700 text-[11px] block">{t("support.resolution_eta")}:</span>
+                <span>{translateResolution(submittedTicket.eta, t)}</span>
               </div>
             </div>
-            <p className="text-[11px] text-gray-500 pt-1">
-              *Prototype demonstration value. KrishiSarthi locks buyer escrow deposits until disputes are officially cleared.
-            </p>
           </div>
         )}
       </Card>
@@ -363,20 +409,20 @@ export function TrustSupport() {
       {/* Transaction Grievance History */}
       <Card className="border-gray-200/90">
         <CardHeader
-          title="Dispute & Grievance History"
-          subtitle="Audit log of previous complaints, mediator actions, and escrow reimbursements."
+          title={t("support.ticket_history")}
+          subtitle={t("support.complaint_subtitle")}
         />
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-gray-50/80 border-b border-gray-200 text-[11px] uppercase font-semibold text-gray-500">
               <tr>
-                <th className="py-3 px-4">Ticket ID</th>
-                <th className="py-3 px-4">Transaction</th>
-                <th className="py-3 px-4">Issue Category</th>
-                <th className="py-3 px-4">Date Filed</th>
-                <th className="py-3 px-4">Resolution Status</th>
-                <th className="py-3 px-4">Outcome / Notes</th>
+                <th className="py-3 px-4">{t("support.ticket_id")}</th>
+                <th className="py-3 px-4">{t("support.deal_reference", "Deal Reference")}</th>
+                <th className="py-3 px-4">{t("support.issue_category")}</th>
+                <th className="py-3 px-4">{t("common.date")}</th>
+                <th className="py-3 px-4">{t("common.status")}</th>
+                <th className="py-3 px-4">{t("support.resolution_eta")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -389,19 +435,28 @@ export function TrustSupport() {
                     {h.txn}
                   </td>
                   <td className="py-3 px-4 font-medium text-gray-800">
-                    {h.type}
+                    {translateIssueType(h.type, t)}
                   </td>
                   <td className="py-3 px-4 text-gray-500">
-                    {h.date}
+                    {translateDate(h.date, t, i18n?.language)}
                   </td>
                   <td className="py-3 px-4">
                     <StatusBadge status={h.status} />
                   </td>
                   <td className="py-3 px-4 text-gray-600 font-medium">
-                    {h.eta}
+                    {translateResolution(h.eta, t)}
                   </td>
                 </tr>
               ))}
+              {history.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <AlertCircle className="mx-auto mb-2 text-gray-400" size={24} />
+                    <p className="font-medium text-gray-700">{t("support.no_tickets_title", "No Support Tickets Found")}</p>
+                    <p className="text-xs text-gray-500">{t("support.no_tickets_desc", "You haven't raised any grievance or support tickets yet.")}</p>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

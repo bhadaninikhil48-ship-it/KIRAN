@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect } from "react";
+import { createContext, useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "../services/api";
 
 export const AuthContext = createContext();
@@ -29,7 +29,13 @@ export const AuthProvider = ({ children }) => {
     return localStorage.getItem("token") || null;
   });
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem("token"));
+    } catch {
+      return false;
+    }
+  });
 
   // Validate session on app initialization
   useEffect(() => {
@@ -136,7 +142,7 @@ export const AuthProvider = ({ children }) => {
     verifySession();
   }, []);
 
-  const login = async (userData, jwtToken) => {
+  const login = useCallback(async (userData, jwtToken) => {
     const cachedAvatar =
       userData?.avatar ||
       (userData?.id ? localStorage.getItem(`kiran_avatar_${userData.id}`) : null);
@@ -222,16 +228,16 @@ export const AuthProvider = ({ children }) => {
     setToken(jwtToken);
     localStorage.setItem("user", JSON.stringify(mergedUser));
     localStorage.setItem("token", jwtToken);
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setUser(null);
     setToken(null);
     localStorage.removeItem("user");
     localStorage.removeItem("token");
-  };
+  }, []);
 
-  const updateUser = (updatedFields) => {
+  const updateUser = useCallback((updatedFields) => {
     setUser((prev) => {
       const next = { ...prev, ...updatedFields };
       if (next.district && next.state) {
@@ -251,20 +257,23 @@ export const AuthProvider = ({ children }) => {
       }
       return next;
     });
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      user,
+      token,
+      loading,
+      login,
+      logout,
+      updateUser,
+      isAuthenticated: !!token && !!user,
+    }),
+    [user, token, loading, login, logout, updateUser]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        loading,
-        login,
-        logout,
-        updateUser,
-        isAuthenticated: !!token && !!user,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

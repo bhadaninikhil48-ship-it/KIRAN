@@ -1,732 +1,364 @@
-
-// 429 error aane par price db se lega 
-
-
-
-
-
-
-
-
 import db from "../config/db.js";
-import { isApiCooldownActive } from "../jobs/priceJob.js";
 
-
-// ==========================================
-// GET PRICES
-// ==========================================
-
+// ============================================================
+// GET PRICES (100% Database-Driven)
+// Reads directly from market_price_history.
+// Zero external API calls.
+// ============================================================
 export const getPrices = async (req, res) => {
-    try {
-        let {
-            state,
-            district,
-            market,
-            variety,
-            grade
-        } = req.query;
-
-        if (!state) {
-            return res.status(400).json({
-                error: "State is required"
-            });
-        }
-
-        state = state
-            .toLowerCase()
-            .replace(/\b\w/g, char => char.toUpperCase());
-
-        // ==========================================
-        // DATABASE FALLBACK
-        // ==========================================
-
-        const getLatestDbPrices = async () => {
-            let query = `
-                SELECT
-                    state,
-                    district,
-                    market,
-                    commodity,
-                    variety,
-                    grade,
-                    min_price,
-                    max_price,
-                    modal_price,
-                    arrival_date
-                FROM market_price_history
-                WHERE state = ?
-            `;
-
-            const params = [state];
-
-            if (district) {
-                query += ` AND district = ?`;
-                params.push(district);
-            }
-
-            if (market) {
-                query += ` AND market = ?`;
-                params.push(market);
-            }
-
-            if (variety) {
-                query += ` AND variety = ?`;
-                params.push(variety);
-            }
-
-            if (grade) {
-                query += ` AND grade = ?`;
-                params.push(grade);
-            }
-
-            query += `
-                ORDER BY arrival_date DESC, id DESC
-                LIMIT 10
-            `;
-
-            const [rows] = await db.execute(
-                query,
-                params
-            );
-
-            return rows;
-        };
-
-        // ==========================================
-        // API COOLDOWN
-        // ==========================================
-
-        if (isApiCooldownActive()) {
-
-            console.log(
-                "API cooldown active → Using latest database prices..."
-            );
-
-            const dbRecords =
-                await getLatestDbPrices();
-
-            return res.json({
-                records: dbRecords,
-                source: "database"
-            });
-        }
-
-        // ==========================================
-        // LIVE API
-        // ==========================================
-
-        let url =
-            `https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070` +
-            `?api-key=${process.env.MY_KEY}` +
-            `&format=json` +
-            `&offset=0` +
-            `&limit=10` +
-            `&filters%5Bstate.keyword%5D=${encodeURIComponent(state)}`;
-
-        if (district) {
-            url +=
-                `&filters%5Bdistrict%5D=${encodeURIComponent(district)}`;
-        }
-
-        if (market) {
-            url +=
-                `&filters%5Bmarket%5D=${encodeURIComponent(market)}`;
-        }
-
-        if (variety) {
-            url +=
-                `&filters%5Bvariety%5D=${encodeURIComponent(variety)}`;
-        }
-
-        if (grade) {
-            url +=
-                `&filters%5Bgrade%5D=${encodeURIComponent(grade)}`;
-        }
-
-        console.log("PRICE API URL =", url);
-
-        // ==========================================
-        // TIMEOUT PROTECTION
-        // ==========================================
-
-        const controller =
-            new AbortController();
-
-        const timeout =
-            setTimeout(() => {
-                controller.abort();
-            }, 10000);
-
-        let response;
-
-        try {
-            response = await fetch(
-                url,
-                {
-                    signal: controller.signal
-                }
-            );
-        } finally {
-            clearTimeout(timeout);
-        }
-
-        if (!response.ok) {
-            throw new Error(
-                `Price API failed: ${response.status}`
-            );
-        }
-
-        const data =
-            await response.json();
-
-        const allRecords =
-            data.records || [];
-
-        // ==========================================
-        // SAVE LIVE DATA TO DATABASE
-        // ==========================================
-
-        for (const record of allRecords) {
-
-            let arrivalDate = null;
-
-            if (record.arrival_date) {
-
-                const [
-                    day,
-                    month,
-                    year
-                ] =
-                    record.arrival_date.split("/");
-
-                arrivalDate =
-                    `${year}-${month}-${day}`;
-            }
-
-            await db.execute(
-                `
-                INSERT INTO market_price_history
-                (
-                    state,
-                    district,
-                    market,
-                    commodity,
-                    variety,
-                    grade,
-                    min_price,
-                    max_price,
-                    modal_price,
-                    arrival_date
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-
-                ON DUPLICATE KEY UPDATE
-                    min_price = VALUES(min_price),
-                    max_price = VALUES(max_price),
-                    modal_price = VALUES(modal_price)
-                `,
-                [
-                    record.state || "",
-                    record.district || "",
-                    record.market || "",
-                    record.commodity || "",
-                    record.variety || "",
-                    record.grade || "",
-                    record.min_price || null,
-                    record.max_price || null,
-                    record.modal_price || null,
-                    arrivalDate
-                ]
-            );
-        }
-
-        // ==========================================
-        // LIVE API SUCCESS
-        // ==========================================
-
-        return res.json({
-            records: allRecords,
-            source: "live"
-        });
-
-    } catch (error) {
-
-        console.error(
-            "Live Price API failed:",
-            error.message
-        );
-
-        // ==========================================
-        // API FAILED → DATABASE FALLBACK
-        // ==========================================
-
-        try {
-
-            let {
-                state,
-                district,
-                market,
-                variety,
-                grade
-            } = req.query;
-
-            state = state
-                .toLowerCase()
-                .replace(/\b\w/g, char => char.toUpperCase());
-
-            let query = `
-                SELECT
-                    state,
-                    district,
-                    market,
-                    commodity,
-                    variety,
-                    grade,
-                    min_price,
-                    max_price,
-                    modal_price,
-                    arrival_date
-                FROM market_price_history
-                WHERE state = ?
-            `;
-
-            const params = [state];
-
-            if (district) {
-                query += ` AND district = ?`;
-                params.push(district);
-            }
-
-            if (market) {
-                query += ` AND market = ?`;
-                params.push(market);
-            }
-
-            if (variety) {
-                query += ` AND variety = ?`;
-                params.push(variety);
-            }
-
-            if (grade) {
-                query += ` AND grade = ?`;
-                params.push(grade);
-            }
-
-            query += `
-                ORDER BY arrival_date DESC, id DESC
-                LIMIT 10
-            `;
-
-            const [dbRecords] =
-                await db.execute(
-                    query,
-                    params
-                );
-
-            if (dbRecords.length > 0) {
-
-                console.log(
-                    "API unavailable → Using latest database prices..."
-                );
-
-                return res.json({
-                    records: dbRecords,
-                    source: "database"
-                });
-            }
-
-            // ======================================
-            // NO API + NO DATABASE DATA
-            // ======================================
-
-            return res.status(503).json({
-                error:
-                    "Live market price unavailable and no historical data found",
-                records: [],
-                source: "unavailable"
-            });
-
-        } catch (dbError) {
-
-            console.error(
-                "Database fallback failed:",
-                dbError.message
-            );
-
-            return res.status(503).json({
-                error:
-                    "Market price service is temporarily unavailable",
-                records: [],
-                source: "unavailable"
-            });
-        }
+  try {
+    let {
+      state,
+      district,
+      market,
+      commodity,
+      variety,
+      grade,
+      limit,
+      date,
+      arrival_date,
+    } = req.query;
+
+    if (!state || !state.trim()) {
+      return res.status(400).json({
+        error: "State is required",
+      });
     }
+
+    const STATE_ALIASES = {
+      chhattisgarh: "Chattisgarh",
+      kerala: "Keralam",
+      delhi: "NCT of Delhi",
+      puducherry: "Pondicherry",
+      orissa: "Odisha",
+    };
+    let stateVal = state.trim();
+    if (STATE_ALIASES[stateVal.toLowerCase()]) {
+      stateVal = STATE_ALIASES[stateVal.toLowerCase()];
+    }
+    const districtVal = district && district.trim() ? district.trim() : null;
+    const marketVal = market && market.trim() ? market.trim() : null;
+    const commodityVal = commodity && commodity.trim() && commodity.trim().toLowerCase() !== "all"
+      ? commodity.trim()
+      : null;
+    const varietyVal = variety && variety.trim() ? variety.trim() : null;
+    const gradeVal = grade && grade.trim() ? grade.trim() : null;
+
+    // Determine today in IST (Asia/Kolkata)
+    const todayIST = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+
+    const rawDate = (date || arrival_date || "").trim();
+    const isExplicitDate = Boolean(rawDate);
+    let effectiveDate = null;
+
+    if (isExplicitDate) {
+      // User explicitly selected a date: query exactly this date, no fallback!
+      effectiveDate = rawDate;
+    } else {
+      // Initial / default date selection:
+      // Try today's date first; if unavailable, find MAX(arrival_date) <= todayIST for current filters
+      let dateFindSql = `
+        SELECT DATE_FORMAT(MAX(arrival_date), '%Y-%m-%d') AS latest_date
+        FROM market_price_history
+        WHERE LOWER(state) = LOWER(?)
+          AND arrival_date <= ?
+      `;
+      const dateFindParams = [stateVal, todayIST];
+
+      if (districtVal) {
+        dateFindSql += ` AND LOWER(district) = LOWER(?)`;
+        dateFindParams.push(districtVal);
+      }
+      if (marketVal) {
+        dateFindSql += ` AND LOWER(market) = LOWER(?)`;
+        dateFindParams.push(marketVal);
+      }
+      if (commodityVal) {
+        dateFindSql += ` AND LOWER(commodity) = LOWER(?)`;
+        dateFindParams.push(commodityVal);
+      }
+
+      const [dateRows] = await db.query(dateFindSql, dateFindParams);
+      effectiveDate = dateRows?.[0]?.latest_date || null;
+
+      if (!effectiveDate) {
+        // No data exists at all for this filter context <= todayIST
+        return res.status(200).json({
+          records: [],
+          source: "database",
+          selectedDate: null,
+          requestedDate: null,
+          lastUpdated: null,
+        });
+      }
+    }
+
+    // Now query the records for the resolved effectiveDate
+    let query = `
+      SELECT
+        state,
+        district,
+        market,
+        commodity,
+        variety,
+        grade,
+        min_price,
+        max_price,
+        modal_price,
+        DATE_FORMAT(arrival_date, '%Y-%m-%d') AS arrival_date,
+        fetched_at
+      FROM market_price_history
+      WHERE LOWER(state) = LOWER(?)
+        AND arrival_date = ?
+    `;
+    const params = [stateVal, effectiveDate];
+
+    if (districtVal) {
+      query += ` AND LOWER(district) = LOWER(?)`;
+      params.push(districtVal);
+    }
+    if (marketVal) {
+      query += ` AND LOWER(market) = LOWER(?)`;
+      params.push(marketVal);
+    }
+    if (commodityVal) {
+      query += ` AND LOWER(commodity) = LOWER(?)`;
+      params.push(commodityVal);
+    }
+    if (varietyVal) {
+      query += ` AND LOWER(variety) = LOWER(?)`;
+      params.push(varietyVal);
+    }
+    if (gradeVal) {
+      query += ` AND LOWER(grade) = LOWER(?)`;
+      params.push(gradeVal);
+    }
+
+    // Limit default 100, max 500
+    const parsedLimit = parseInt(limit, 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0
+      ? Math.min(parsedLimit, 500)
+      : 100;
+
+    query += `
+      ORDER BY modal_price DESC, id DESC
+      LIMIT ?
+    `;
+    params.push(safeLimit);
+
+    const [rows] = await db.query(query, params);
+
+    // Derive latest update timestamp from retrieved rows
+    let latestFetchedTimestamp = null;
+    if (rows && rows.length > 0) {
+      for (const row of rows) {
+        if (row.fetched_at) {
+          if (!latestFetchedTimestamp || new Date(row.fetched_at) > new Date(latestFetchedTimestamp)) {
+            latestFetchedTimestamp = row.fetched_at;
+          }
+        }
+      }
+    }
+
+    return res.status(200).json({
+      records: rows || [],
+      source: "database",
+      selectedDate: effectiveDate,
+      requestedDate: isExplicitDate ? rawDate : null,
+      lastUpdated: latestFetchedTimestamp,
+    });
+  } catch (error) {
+    console.error("Database price fetch error:", error.message);
+    return res.status(500).json({
+      error: "Unable to retrieve market prices from database",
+      records: [],
+      source: "database",
+      selectedDate: null,
+      requestedDate: null,
+      lastUpdated: null,
+    });
+  }
 };
 
-// ==========================================
-// GET MARKETS
-// ==========================================
+// ============================================================
+// GET DISTRICTS (100% Database-Driven)
+// Reads distinct district values directly from market_price_history.
+// Zero external API calls.
+// ============================================================
+export const getDistricts = async (req, res) => {
+  try {
+    const { state } = req.query;
 
+    if (!state || !state.trim()) {
+      return res.status(400).json({
+        error: "State is required",
+      });
+    }
+
+    const query = `
+      SELECT DISTINCT district
+      FROM market_price_history
+      WHERE LOWER(state) = LOWER(?)
+        AND district IS NOT NULL
+        AND district <> ''
+      ORDER BY district ASC
+    `;
+    const [rows] = await db.query(query, [state.trim()]);
+    const districts = rows.map((r) => r.district);
+
+    return res.status(200).json({
+      districts,
+      source: "database",
+    });
+  } catch (err) {
+    console.error("Database district lookup error:", err.message);
+    return res.status(500).json({
+      error: "Unable to fetch districts from database",
+      districts: [],
+      source: "database",
+    });
+  }
+};
+
+// ============================================================
+// GET MARKETS, VARIETIES, GRADES (100% Database-Driven)
+// Reads distinct values directly from market_price_history.
+// Zero external API calls.
+// ============================================================
 export const getMarkets = async (req, res) => {
-
-    try {
-
-        let state = req.query.state;
-        let district = req.query.district;
-
-
-        if (!state || !district) {
-
-            return res.status(400).json({
-                error: "State and district are required"
-            });
-        }
-
-
-        // ==========================================
-        // STATE FORMAT
-        // ==========================================
-
-        state = state
-            .toLowerCase()
-            .replace(
-                /\b\w/g,
-                char => char.toUpperCase()
-            );
-
-
-        // ==========================================
-        // GET MARKETS FROM DATABASE
-        // ==========================================
-
-        const getMarketsFromDatabase = async () => {
-
-            const [rows] =
-                await db.execute(
-                    `
-                    SELECT DISTINCT
-                        market,
-                        variety,
-                        grade
-                    FROM market_price_history
-                    WHERE state = ?
-                      AND district = ?
-                      AND market <> ''
-                    ORDER BY market ASC
-                    `,
-                    [
-                        state,
-                        district
-                    ]
-                );
-
-
-            const markets = [
-                ...new Set(
-                    rows
-                        .map(row => row.market)
-                        .filter(Boolean)
-                )
-            ];
-
-
-            const varieties = [
-                ...new Set(
-                    rows
-                        .map(row => row.variety)
-                        .filter(Boolean)
-                )
-            ];
-
-
-            const grades = [
-                ...new Set(
-                    rows
-                        .map(row => row.grade)
-                        .filter(Boolean)
-                )
-            ];
-
-
-            return {
-                markets,
-                varieties,
-                grades
-            };
-        };
-
-
-        // ==========================================
-        // COOLDOWN ACTIVE
-        // → DB ONLY
-        // ==========================================
-
-        if (isApiCooldownActive()) {
-
-            console.log(
-                "API cooldown active → using database markets"
-            );
-
-
-            const dbData =
-                await getMarketsFromDatabase();
-
-
-            return res.json({
-                ...dbData,
-                source: "database"
-            });
-        }
-
-
-        // ==========================================
-        // COOLDOWN NOT ACTIVE
-        // → DB + LIVE API
-        // ==========================================
-
-        const dbData =
-            await getMarketsFromDatabase();
-
-
-        let liveMarkets = [];
-        let liveVarieties = [];
-        let liveGrades = [];
-
-
-        try {
-
-            const url =
-                `https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070` +
-                `?api-key=${process.env.MY_KEY}` +
-                `&format=json` +
-                `&offset=0` +
-                `&limit=1000` +
-                `&filters%5Bstate.keyword%5D=${encodeURIComponent(state)}` +
-                `&filters%5Bdistrict%5D=${encodeURIComponent(district)}`;
-
-
-            console.log(
-                "MARKET API URL =",
-                url
-            );
-
-
-            const response =
-                await fetch(url);
-
-
-            if (!response.ok) {
-
-                throw new Error(
-                    `Market API failed: ${response.status}`
-                );
-            }
-
-
-            const data =
-                await response.json();
-
-
-            const records =
-                data.records || [];
-
-
-            liveMarkets = [
-                ...new Set(
-                    records
-                        .map(record => record.market)
-                        .filter(Boolean)
-                )
-            ];
-
-
-            liveVarieties = [
-                ...new Set(
-                    records
-                        .map(record => record.variety)
-                        .filter(Boolean)
-                )
-            ];
-
-
-            liveGrades = [
-                ...new Set(
-                    records
-                        .map(record => record.grade)
-                        .filter(Boolean)
-                )
-            ];
-
-
-        } catch (apiError) {
-
-            console.log(
-                "Market API failed:",
-                apiError.message
-            );
-
-            console.log(
-                "Using database data only."
-            );
-        }
-
-
-        // ==========================================
-        // COMBINE DB + LIVE DATA
-        // ==========================================
-
-        const markets = [
-            ...new Set([
-                ...dbData.markets,
-                ...liveMarkets
-            ])
-        ];
-
-
-        const varieties = [
-            ...new Set([
-                ...dbData.varieties,
-                ...liveVarieties
-            ])
-        ];
-
-
-        const grades = [
-            ...new Set([
-                ...dbData.grades,
-                ...liveGrades
-            ])
-        ];
-
-
-        console.log(
-            "FINAL MARKETS =",
-            markets
-        );
-
-
-        console.log(
-            "FINAL VARIETIES =",
-            varieties
-        );
-
-
-        console.log(
-            "FINAL GRADES =",
-            grades
-        );
-
-
-        // ==========================================
-        // SEND FINAL DATA
-        // ==========================================
-
-        res.json({
-            markets,
-            varieties,
-            grades,
-            source: "database + live"
-        });
-
-
-    } catch (err) {
-
-        console.log(
-            "Market Error:",
-            err
-        );
-
-
-        res.status(500).json({
-            error: "Unable to fetch markets"
-        });
+  try {
+    const { state, district, commodity } = req.query;
+
+    if (!state || !district || !state.trim() || !district.trim()) {
+      return res.status(400).json({
+        error: "State and district are required",
+      });
     }
+
+    let query = `
+      SELECT DISTINCT
+        market,
+        variety,
+        grade
+      FROM market_price_history
+      WHERE LOWER(state) = LOWER(?)
+        AND LOWER(district) = LOWER(?)
+        AND market IS NOT NULL
+        AND market <> ''
+    `;
+    const params = [state.trim(), district.trim()];
+
+    if (commodity && commodity.trim() && commodity.trim().toLowerCase() !== "all") {
+      query += ` AND LOWER(commodity) = LOWER(?)`;
+      params.push(commodity.trim());
+    }
+
+    query += ` ORDER BY market ASC`;
+
+    const [rows] = await db.query(query, params);
+
+    const markets = [
+      ...new Set(rows.map((r) => r.market).filter(Boolean)),
+    ].sort();
+
+    const varieties = [
+      ...new Set(rows.map((r) => r.variety).filter(Boolean)),
+    ].sort();
+
+    const grades = [
+      ...new Set(rows.map((r) => r.grade).filter(Boolean)),
+    ].sort();
+
+    return res.status(200).json({
+      markets,
+      varieties,
+      grades,
+      source: "database",
+    });
+  } catch (err) {
+    console.error("Database market lookup error:", err.message);
+    return res.status(500).json({
+      error: "Unable to fetch markets from database",
+      markets: [],
+      varieties: [],
+      grades: [],
+      source: "database",
+    });
+  }
 };
 
-// ==========================================
-// GET PRICE HISTORY
-// ==========================================
-
+// ============================================================
+// GET PRICE HISTORY (100% Database-Driven)
+// Groups by arrival_date and orders chronologically (ASC).
+// Zero external API calls.
+// ============================================================
 export const getPriceHistory = async (req, res) => {
+  try {
+    const {
+      state,
+      district,
+      market,
+      commodity,
+      variety,
+      grade,
+    } = req.query;
 
-    try {
-
-        const {
-            state,
-            district,
-            market,
-            commodity,
-            variety,
-            grade
-        } = req.query;
-
-
-        if (
-            !state ||
-            !district ||
-            !market ||
-            !commodity ||
-            !variety ||
-            !grade
-        ) {
-
-            return res.status(400).json({
-                error:
-                    "State, district, market, commodity, variety and grade are required"
-            });
-        }
-
-
-        const [rows] =
-            await db.execute(
-                `
-                SELECT
-                    arrival_date,
-                    ROUND(
-                        AVG(modal_price),
-                        2
-                    ) AS modal_price
-                FROM market_price_history
-                WHERE state = ?
-                  AND district = ?
-                  AND market = ?
-                  AND commodity = ?
-                  AND variety = ?
-                  AND grade = ?
-                  AND arrival_date >= DATE_SUB(
-                      CURDATE(),
-                      INTERVAL 6 DAY
-                  )
-                GROUP BY arrival_date
-                ORDER BY arrival_date ASC
-                `,
-                [
-                    state,
-                    district,
-                    market,
-                    commodity,
-                    variety,
-                    grade
-                ]
-            );
-
-
-        res.json({
-            records: rows
-        });
-
-
-    } catch (error) {
-
-        console.error(
-            "Price history error:",
-            error
-        );
-
-
-        res.status(500).json({
-            error:
-                "Unable to fetch price history"
-        });
+    if (!state || !district || !market || !commodity) {
+      return res.status(400).json({
+        error: "State, district, market, and commodity are required",
+      });
     }
+
+    let query = `
+      SELECT
+        DATE_FORMAT(arrival_date, '%Y-%m-%d') AS arrival_date,
+        ROUND(AVG(modal_price), 2) AS modal_price
+      FROM market_price_history
+      WHERE LOWER(state) = LOWER(?)
+        AND LOWER(district) = LOWER(?)
+        AND LOWER(market) = LOWER(?)
+        AND LOWER(commodity) = LOWER(?)
+    `;
+    const params = [
+      state.trim(),
+      district.trim(),
+      market.trim(),
+      commodity.trim(),
+    ];
+
+    if (variety && variety.trim()) {
+      query += ` AND LOWER(variety) = LOWER(?)`;
+      params.push(variety.trim());
+    }
+
+    if (grade && grade.trim()) {
+      query += ` AND LOWER(grade) = LOWER(?)`;
+      params.push(grade.trim());
+    }
+
+    query += `
+      GROUP BY arrival_date
+      ORDER BY arrival_date ASC
+      LIMIT 30
+    `;
+
+    const [rows] = await db.query(query, params);
+
+    return res.status(200).json({
+      records: rows || [],
+      source: "database",
+    });
+  } catch (error) {
+    console.error("Database price history error:", error.message);
+    return res.status(500).json({
+      error: "Unable to fetch price history from database",
+      records: [],
+      source: "database",
+    });
+  }
 };

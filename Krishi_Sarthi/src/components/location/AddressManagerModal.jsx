@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { useTranslation } from "react-i18next";
 import {
   MapPin,
   Plus,
@@ -17,6 +18,7 @@ export function AddressManagerModal({
   onClose,
   onSelectAddress,
 }) {
+  const { t } = useTranslation();
   const { user } = useContext(AuthContext) || {};
   const {
     addresses,
@@ -40,7 +42,7 @@ export function AddressManagerModal({
 
   const handleDelete = async (e, id) => {
     e.stopPropagation();
-    if (window.confirm("Are you sure you want to remove this saved address?")) {
+    if (window.confirm(t("location.delete_confirm", "Are you sure you want to remove this saved address?"))) {
       try {
         await removeAddress(id);
       } catch (err) {
@@ -63,6 +65,13 @@ export function AddressManagerModal({
     openAddAddress({ flowContext });
   };
 
+  const modalTitle =
+    user?.role === "buyer"
+      ? t("location.select_warehouse_title", "Select Delivery / Warehouse Address")
+      : user?.role === "fpo"
+      ? t("location.select_fpo_title", "Select Aggregation Center Location")
+      : t("location.select_farmgate_title", "Select Farmgate Pickup Address");
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
@@ -74,22 +83,19 @@ export function AddressManagerModal({
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold text-gray-900 leading-tight">
-                {user?.role === "buyer"
-                  ? "Select Delivery / Warehouse Address"
-                  : user?.role === "fpo"
-                  ? "Select Aggregation Center Location"
-                  : "Select Farmgate Pickup Address"}
+                {modalTitle}
               </h3>
               <p className="text-xs text-gray-500">
-                Choose an active address or add a new operational location
+                {t("location.address_subtitle", "Choose an active address or add a new operational location")}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
-            title="Close"
+            title={t("common.close", "Close")}
           >
             <X size={20} />
           </button>
@@ -103,10 +109,10 @@ export function AddressManagerModal({
                 <MapPin size={26} />
               </div>
               <h4 className="text-base font-bold text-gray-900">
-                No saved addresses yet
+                {t("location.no_saved_addresses", "No saved addresses yet")}
               </h4>
               <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-5">
-                Add your farmgate location or storage warehouse to streamline harvest lot creation, mandi price benchmarks, and buyer contracts.
+                {t("location.no_saved_addresses_desc", "Add your farmgate location or storage warehouse to streamline harvest lot creation, mandi price benchmarks, and buyer contracts.")}
               </p>
               <Button
                 type="button"
@@ -115,7 +121,7 @@ export function AddressManagerModal({
                 icon={Plus}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
               >
-                + Add New Address
+                {t("location.add_new", "+ Add New Address")}
               </Button>
             </div>
           ) : (
@@ -153,19 +159,19 @@ export function AddressManagerModal({
                           {/* Tag & Default Badge */}
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-bold text-gray-900">
-                              {addr.tag || "Location"}
+                              {addr.tag || t("location.operational_location", "Location")}
                             </span>
 
                             {isPrimaryDefault && (
                               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200">
-                                Default
+                                {t("common.default", "Default")}
                               </span>
                             )}
 
-                            {addr.latitude && addr.longitude && (
+                            {addr.latitude != null && addr.longitude != null && (
                               <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded flex items-center gap-1">
                                 <Compass size={11} className="text-emerald-600" />
-                                GPS Linked
+                                {t("common.gps_linked", "GPS Linked")}
                               </span>
                             )}
                           </div>
@@ -199,7 +205,7 @@ export function AddressManagerModal({
                         type="button"
                         onClick={(e) => handleDelete(e, addr.id)}
                         className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
-                        title="Delete address"
+                        title={t("common.delete", "Delete address")}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -214,11 +220,11 @@ export function AddressManagerModal({
                           className="text-gray-500 hover:text-emerald-700 font-medium flex items-center gap-1 cursor-pointer"
                         >
                           <Star size={13} />
-                          <span>Set as Default</span>
+                          <span>{t("location.set_as_default", "Set as Default")}</span>
                         </button>
                       ) : (
                         <span className="text-[11px] font-semibold text-emerald-700">
-                          Primary Default Address
+                          {t("common.primary_default", "Primary Default Address")}
                         </span>
                       )}
 
@@ -231,9 +237,12 @@ export function AddressManagerModal({
                             ? "bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                             : "border-gray-200 text-gray-700 hover:border-emerald-300"
                         }`}
-                        onClick={() => handleSelect(addr)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelect(addr);
+                        }}
                       >
-                        {isSelected ? "Selected" : "Select This Address"}
+                        {isSelected ? t("common.selected", "Selected") : t("common.select_address", "Select This Address")}
                       </Button>
                     </div>
                   </div>
@@ -252,7 +261,7 @@ export function AddressManagerModal({
               className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 cursor-pointer"
             >
               <Plus size={16} />
-              <span>+ Add New Address</span>
+              <span>{t("location.add_new", "+ Add New Address")}</span>
             </button>
 
             <Button
@@ -262,7 +271,7 @@ export function AddressManagerModal({
               onClick={onClose}
               className="text-xs font-medium"
             >
-              Done
+              {t("common.done", "Done")}
             </Button>
           </div>
         )}

@@ -8,6 +8,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Sidebar from "./components/Sidebar";
 import Navbar from "./components/Navbar";
 import FloatingVoiceAssistant from "./components/FloatingVoiceAssistant";
+import LanguageSwitcher from "./components/LanguageSwitcher";
 import AddressModalsHost from "./components/location/AddressModalsHost";
 import { LoadingState } from "./components/ui/LoadingState";
 
@@ -31,7 +32,9 @@ import Profile from "./pages/farmer/Profile";
 import BuyerDashboard from "./pages/buyer/BuyerDashboard";
 import BuyerRequirements from "./pages/buyer/BuyerRequirements";
 import BuyerOffers from "./pages/buyer/BuyerOffers";
+import BuyerMyOffers from "./pages/buyer/BuyerMyOffers";
 import BuyerContracts from "./pages/buyer/BuyerContracts";
+import BuyerTransactions from "./pages/buyer/BuyerTransactions";
 
 // FPO Pages
 import FPODashboard from "./pages/fpo/FPODashboard";
@@ -129,7 +132,8 @@ function App() {
     <AuthProvider>
       <AddressProvider>
         <BrowserRouter>
-        <Routes>
+          <LanguageSwitcher variant="floating" />
+          <Routes>
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -228,10 +232,26 @@ function App() {
               }
             />
             <Route
+              path="/buyer/my-offers"
+              element={
+                <ProtectedRoute allowedRoles={["buyer"]}>
+                  <BuyerMyOffers />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/buyer/contracts"
               element={
                 <ProtectedRoute allowedRoles={["buyer"]}>
                   <BuyerContracts />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/buyer/transactions"
+              element={
+                <ProtectedRoute allowedRoles={["buyer"]}>
+                  <BuyerTransactions />
                 </ProtectedRoute>
               }
             />

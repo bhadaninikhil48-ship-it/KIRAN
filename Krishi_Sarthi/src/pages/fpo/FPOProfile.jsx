@@ -1,4 +1,5 @@
 import { useState, useEffect, useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { AuthContext } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
@@ -20,8 +21,13 @@ import {
   RefreshCw,
   FileText,
 } from "lucide-react";
+import {
+  translateState,
+  translateDistrict,
+} from "../../utils/translationHelpers";
 
 export function FPOProfile() {
+  const { t } = useTranslation();
   const { user, updateUser } = useContext(AuthContext);
 
   const [profile, setProfile] = useState(null);
@@ -44,9 +50,9 @@ export function FPOProfile() {
     pincode: "",
   });
 
-  const loadProfile = async () => {
+  const loadProfile = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get("/api/fpo/profile");
       if (res?.profile) {
@@ -80,10 +86,10 @@ export function FPOProfile() {
         setIsEditing(true);
       } else {
         console.error("Error loading FPO profile:", err);
-        setError(err.message || "Failed to load FPO profile");
+        setError(err.message || t("common.loading"));
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -104,17 +110,17 @@ export function FPOProfile() {
       setSuccess(null);
 
       if (!formData.fpo_name.trim()) {
-        setError("FPO Name is required.");
+        setError(t("fpo.name_required"));
         return;
       }
 
       let res;
       if (profile) {
         res = await api.put("/api/fpo/profile", formData);
-        setSuccess("FPO profile updated successfully.");
+        setSuccess(t("fpo.profile_updated"));
       } else {
         res = await api.post("/api/fpo/profile", formData);
-        setSuccess("FPO profile created successfully.");
+        setSuccess(t("fpo.profile_created"));
       }
 
       if (res?.profile) {
@@ -132,7 +138,7 @@ export function FPOProfile() {
       }
     } catch (err) {
       console.error("Error saving FPO profile:", err);
-      setError(err.message || "Failed to save FPO profile.");
+      setError(err.message || t("common.loading"));
     } finally {
       setSaving(false);
     }
@@ -141,7 +147,7 @@ export function FPOProfile() {
   if (loading) {
     return (
       <div className="flex justify-center items-center py-20">
-        <LoadingState message="Loading FPO profile..." />
+        <LoadingState message={t("common.loading")} />
       </div>
     );
   }
@@ -153,24 +159,24 @@ export function FPOProfile() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              FPO Organization Profile
+              {t("fpo.profile_title")}
             </h1>
             <Badge variant="emerald" dot>
-              Verified Collective
+              {t("fpo.verified_collective")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Manage your legal entity registration, official contact points, and operational hub details.
+            {t("fpo.profile_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadProfile}>
-            Refresh
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => loadProfile({ silent: true })}>
+            {t("common.refresh")}
           </Button>
           {!isEditing && profile && (
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setIsEditing(true)}>
-              Edit Profile
+              {t("common.edit")}
             </Button>
           )}
         </div>
@@ -196,7 +202,7 @@ export function FPOProfile() {
           <Card className="p-5 border-gray-200">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Total Members
+                {t("fpo.total_members")}
               </span>
               <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
                 <Users size={18} />
@@ -206,14 +212,14 @@ export function FPOProfile() {
               <span className="text-2xl sm:text-3xl font-bold text-gray-900">
                 {profile.total_members_count || 0}
               </span>
-              <p className="text-xs text-gray-500 mt-1">Enrolled smallholder farmers</p>
+              <p className="text-xs text-gray-500 mt-1">{t("fpo.enrolled_smallholders")}</p>
             </div>
           </Card>
 
           <Card className="p-5 border-gray-200">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Active Farmers
+                {t("fpo.active_farmers")}
               </span>
               <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
                 <CheckCircle2 size={18} />
@@ -223,14 +229,14 @@ export function FPOProfile() {
               <span className="text-2xl sm:text-3xl font-bold text-emerald-700">
                 {profile.active_members_count || 0}
               </span>
-              <p className="text-xs text-gray-500 mt-1">Currently contributing produce</p>
+              <p className="text-xs text-gray-500 mt-1">{t("fpo.contributing_produce")}</p>
             </div>
           </Card>
 
           <Card className="p-5 border-gray-200">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Compliance Status
+                {t("fpo.compliance_status")}
               </span>
               <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
                 <ShieldCheck size={18} />
@@ -238,10 +244,10 @@ export function FPOProfile() {
             </div>
             <div className="mt-3">
               <span className="text-lg font-bold text-gray-900">
-                {profile.registration_number ? "Registered Entity" : "Pending Registration"}
+                {profile.registration_number ? t("fpo.registered_entity") : t("fpo.pending_registration")}
               </span>
               <p className="text-xs text-gray-500 mt-1 truncate">
-                {profile.registration_number || "CIN / Registrar ID needed"}
+                {profile.registration_number || t("fpo.cin_needed")}
               </p>
             </div>
           </Card>
@@ -257,15 +263,15 @@ export function FPOProfile() {
                 <Building2 size={22} />
               </div>
               <div>
-                <h3 className="text-base font-bold text-gray-900">Legal Entity & Registration</h3>
-                <p className="text-xs text-gray-500">Official details registered with the Ministry of Corporate Affairs / Registrar of Societies.</p>
+                <h3 className="text-base font-bold text-gray-900">{t("fpo.legal_entity_title")}</h3>
+                <p className="text-xs text-gray-500">{t("fpo.legal_entity_subtitle")}</p>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="FPO Organization Legal Name *"
+              label={t("fpo.org_name")}
               name="fpo_name"
               value={formData.fpo_name}
               onChange={handleChange}
@@ -274,7 +280,7 @@ export function FPOProfile() {
               required
             />
             <Input
-              label="Registration / CIN Number"
+              label={t("fpo.reg_number")}
               name="registration_number"
               value={formData.registration_number}
               onChange={handleChange}
@@ -289,15 +295,15 @@ export function FPOProfile() {
                 <User size={22} />
               </div>
               <div>
-                <h3 className="text-base font-bold text-gray-900">Designated Contact Person</h3>
-                <p className="text-xs text-gray-500">Authorized representative managing marketplace transactions and buyer trade inquiries.</p>
+                <h3 className="text-base font-bold text-gray-900">{t("fpo.contact_person_heading")}</h3>
+                <p className="text-xs text-gray-500">{t("fpo.contact_person_subtitle")}</p>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
-              label="Contact Person Name"
+              label={t("fpo.contact_person_name")}
               name="contact_person"
               value={formData.contact_person}
               onChange={handleChange}
@@ -305,7 +311,7 @@ export function FPOProfile() {
               placeholder="e.g. Ramesh Patil"
             />
             <Input
-              label="Official Contact Number"
+              label={t("fpo.official_phone")}
               name="phone"
               type="tel"
               value={formData.phone}
@@ -314,7 +320,7 @@ export function FPOProfile() {
               placeholder="e.g. 9876543210"
             />
             <Input
-              label="Official Email Address"
+              label={t("fpo.official_email")}
               name="email"
               type="email"
               value={formData.email}
@@ -330,15 +336,15 @@ export function FPOProfile() {
                 <MapPin size={22} />
               </div>
               <div>
-                <h3 className="text-base font-bold text-gray-900">Registered Office & Operational Hub</h3>
-                <p className="text-xs text-gray-500">Primary collection center address for logistics and freight dispatch.</p>
+                <h3 className="text-base font-bold text-gray-900">{t("fpo.hub_heading")}</h3>
+                <p className="text-xs text-gray-500">{t("fpo.hub_subtitle")}</p>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4">
             <Input
-              label="Office / Facility Address"
+              label={t("fpo.facility_address")}
               name="office_address"
               value={formData.office_address}
               onChange={handleChange}
@@ -349,7 +355,7 @@ export function FPOProfile() {
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <Input
-              label="Village / Locality"
+              label={t("location.locality")}
               name="village_locality"
               value={formData.village_locality}
               onChange={handleChange}
@@ -357,7 +363,7 @@ export function FPOProfile() {
               placeholder="e.g. Dindori"
             />
             <Input
-              label="District"
+              label={t("common.district")}
               name="district"
               value={formData.district}
               onChange={handleChange}
@@ -365,7 +371,7 @@ export function FPOProfile() {
               placeholder="e.g. Nashik"
             />
             <Input
-              label="State"
+              label={t("common.state")}
               name="state"
               value={formData.state}
               onChange={handleChange}
@@ -373,7 +379,7 @@ export function FPOProfile() {
               placeholder="e.g. Maharashtra"
             />
             <Input
-              label="Pincode"
+              label={t("common.pincode")}
               name="pincode"
               value={formData.pincode}
               onChange={handleChange}
@@ -394,11 +400,11 @@ export function FPOProfile() {
                   }}
                   disabled={saving}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
               )}
               <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white" icon={Save} disabled={saving}>
-                {saving ? "Saving..." : profile ? "Save Changes" : "Create FPO Profile"}
+                {saving ? t("profile.saving") : profile ? t("common.save") : t("fpo.create_profile")}
               </Button>
             </div>
           )}

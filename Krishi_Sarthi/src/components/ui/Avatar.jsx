@@ -11,7 +11,7 @@ export function Avatar({
   badgeColor = "bg-emerald-500",
   alt,
 }) {
-  const [hasError, setHasError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState(null);
 
   // Compute initials
   const initials = name
@@ -45,7 +45,7 @@ export function Avatar({
   const ringClass = ring ? "ring-2 ring-emerald-500/30 ring-offset-1" : "";
   const sizeClass = sizeClasses[size] || sizeClasses.md;
 
-  const showImage = Boolean(src) && !hasError;
+  const showImage = Boolean(src) && failedSrc !== src;
 
   return (
     <div
@@ -56,7 +56,7 @@ export function Avatar({
         <img
           src={src}
           alt={alt || name}
-          onError={() => setHasError(true)}
+          onError={() => setFailedSrc(src)}
           className="w-full h-full rounded-full object-cover"
         />
       ) : (

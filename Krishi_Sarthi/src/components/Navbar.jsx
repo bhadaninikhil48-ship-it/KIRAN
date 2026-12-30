@@ -19,6 +19,8 @@ import { isReducedMotion } from "../utils/animations";
 import { AuthContext } from "../context/AuthContext";
 import { useAddresses } from "../context/AddressContext";
 import { Avatar } from "./ui/Avatar";
+import LanguageSwitcher from "./LanguageSwitcher";
+import { translateDistrict, translateState, translateRole } from "../utils/translationHelpers";
 
 const initialNotifications = [
   {
@@ -56,7 +58,7 @@ const initialNotifications = [
 ];
 
 export function Navbar({ onMenuToggle }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, logout } = useContext(AuthContext);
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -68,54 +70,56 @@ export function Navbar({ onMenuToggle }) {
   const getPageTitle = (path) => {
     switch (path) {
       case "/sell":
-        return "Sell Produce";
+        return t("nav.Sell Produce", "Sell Produce");
       case "/markets":
-        return "Market Intelligence";
+        return t("nav.Market Intelligence", "Market Intelligence");
       case "/opportunities":
       case "/best-opportunities":
-        return "Best Selling Opportunities";
+        return t("nav.Best Opportunities", "Best Selling Opportunities");
       case "/farmer/dashboard":
-        return "Farmer Dashboard";
+        return t("nav.Farmer Dashboard", "Farmer Dashboard");
       case "/buyers":
-        return "Find & Match Buyers";
+        return t("nav.Find Buyers", "Find & Match Buyers");
       case "/offers":
-        return "My Produce Offers";
+        return t("nav.My Offers", "My Produce Offers");
       case "/transactions":
-        return "Transaction Tracking";
+        return t("nav.Transactions", "Transaction Tracking");
       case "/support":
-        return "Trust & Dispute Support";
+        return t("nav.Trust & Support", "Trust & Dispute Support");
       case "/farmer/profile":
-        return "Farmer Profile";
+        return t("nav.Farmer Profile", "Farmer Profile");
       case "/buyer/dashboard":
-        return "Buyer Dashboard";
+        return t("nav.Buyer Dashboard", "Buyer Dashboard");
       case "/buyer/requirements":
-        return "Buyer Procurement Requirements";
+        return t("nav.Requirements", "Buyer Procurement Requirements");
       case "/buyer/offers":
-        return "Incoming Farmer Offers";
+        return t("nav.Find Seller", "Find Seller");
       case "/buyer/contracts":
-        return "Buyer Contracts";
+        return t("nav.Buyer Contracts", "Buyer Contracts");
+      case "/buyer/transactions":
+        return t("nav.Buyer Transactions", "Buyer Transactions");
       case "/fpo/dashboard":
-        return "FPO Cluster Dashboard";
+        return t("nav.FPO Dashboard", "FPO Cluster Dashboard");
       case "/fpo/members":
-        return "FPO Member Farmers";
+        return t("nav.Members", "FPO Member Farmers");
       case "/fpo/lots":
-        return "FPO Produce Aggregation & Lots";
+        return t("nav.Lots", "FPO Produce Aggregation & Lots");
       case "/fpo/marketplace":
-        return "Buyer Procurement Demands";
+        return t("nav.Marketplace", "Buyer Procurement Demands");
       case "/fpo/offers":
-        return "FPO Submitted Bids & Negotiations";
+        return t("nav.Offers", "FPO Submitted Bids & Negotiations");
       case "/fpo/contracts":
-        return "FPO Procurement Contracts";
+        return t("nav.FPO Contracts", "FPO Procurement Contracts");
       case "/fpo/profile":
-        return "FPO Organization Profile";
+        return t("nav.FPO Organization Profile", "FPO Organization Profile");
       case "/profile":
-        if (user?.role === "buyer") return "Buyer Profile";
-        if (user?.role === "fpo") return "FPO Organization Profile";
-        return "Farmer Profile";
+        if (user?.role === "buyer") return t("nav.Buyer Profile", "Buyer Profile");
+        if (user?.role === "fpo") return t("nav.FPO Organization Profile", "FPO Organization Profile");
+        return t("nav.Farmer Profile", "Farmer Profile");
       default:
-        if (user?.role === "buyer") return "Buyer Dashboard";
-        if (user?.role === "fpo") return "FPO Dashboard";
-        return "Farmer Dashboard";
+        if (user?.role === "buyer") return t("nav.Buyer Dashboard", "Buyer Dashboard");
+        if (user?.role === "fpo") return t("nav.FPO Dashboard", "FPO Dashboard");
+        return t("nav.Farmer Dashboard", "Farmer Dashboard");
     }
   };
 
@@ -131,10 +135,11 @@ export function Navbar({ onMenuToggle }) {
       if (!isReducedMotion()) {
         const dropdown = notifRef.current?.querySelector(".notif-dropdown");
         if (dropdown) {
+          gsap.killTweensOf(dropdown);
           gsap.fromTo(
             dropdown,
             { opacity: 0, y: -8, scale: 0.97 },
-            { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: "power2.out" }
+            { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: "power2.out", clearProps: "transform,opacity" }
           );
         }
       }
@@ -163,20 +168,20 @@ export function Navbar({ onMenuToggle }) {
   // Address role labels
   const addressRoleConfig = {
     farmer: {
-      tag: "Primary Farmgate",
-      addLabel: "+ Add Primary Farmgate",
+      tag: t("navbar.primary_farmgate", "Primary Farmgate"),
+      addLabel: t("navbar.add_primary_farmgate", "+ Add Primary Farmgate"),
     },
     buyer: {
-      tag: "Procurement Warehouse",
-      addLabel: "+ Add Procurement Warehouse",
+      tag: t("navbar.procurement_warehouse", "Procurement Warehouse"),
+      addLabel: t("navbar.add_procurement_warehouse", "+ Add Procurement Warehouse"),
     },
     fpo: {
-      tag: "Aggregation Hub",
-      addLabel: "+ Add Aggregation Hub",
+      tag: t("navbar.aggregation_hub", "Aggregation Hub"),
+      addLabel: t("navbar.add_aggregation_hub", "+ Add Aggregation Hub"),
     },
   }[role] || {
-    tag: "Primary Location",
-    addLabel: "+ Add Primary Location",
+    tag: t("navbar.primary_location", "Primary Location"),
+    addLabel: t("navbar.add_primary_location", "+ Add Primary Location"),
   };
 
   // Profile link path (FPO -> /fpo/profile, Farmer/Buyer -> /profile)
@@ -187,8 +192,8 @@ export function Navbar({ onMenuToggle }) {
   const profileState = (user?.state || "").trim();
   const hasProfileLocation = Boolean(profileDistrict && profileState);
   const profileLocationText = hasProfileLocation
-    ? `${profileDistrict} • ${profileState}`
-    : "Add Profile Details";
+    ? `${translateDistrict(profileDistrict, t)} • ${translateState(profileState, t)}`
+    : t("navbar.add_profile_details", "Add Profile Details");
 
   // FEATURE 2: Saved Address / Primary Farmgate / Warehouse / Hub (strictly from Address Management)
   const activeAddress = selectedAddress || defaultAddress || null;
@@ -214,7 +219,7 @@ export function Navbar({ onMenuToggle }) {
             </h1>
             <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 shrink-0">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live Mandi Feeds
+              {t("navbar.live_mandi_feeds", "Live Mandi Feeds")}
             </span>
 
             {/* Address / Farmgate / Hub Trigger immediately beside Live Mandi Feeds */}
@@ -236,12 +241,12 @@ export function Navbar({ onMenuToggle }) {
                       </span>
                       {Boolean(activeAddress.is_default) && (
                         <span className="hidden sm:inline-block text-[8px] sm:text-[9px] font-bold text-emerald-700 bg-emerald-100/70 px-1 py-0.2 rounded">
-                          Default
+                          {t("common.default", "Default")}
                         </span>
                       )}
                     </div>
                     <p className="text-[11px] sm:text-xs font-semibold text-gray-900 group-hover:text-emerald-800 truncate mt-0.5">
-                      {activeAddress.village_locality || activeAddress.name || activeAddress.district}
+                      {activeAddress.village_locality || activeAddress.name || translateDistrict(activeAddress.district, t)}
                     </p>
                   </div>
                   <ChevronRight size={12} className="text-gray-400 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -267,7 +272,7 @@ export function Navbar({ onMenuToggle }) {
           <Link
             to={profilePath}
             className="inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-emerald-700 font-medium group cursor-pointer truncate max-w-full mt-0.5"
-            title={hasProfileLocation ? "Profile Location (Click to view/edit profile)" : "Add Profile Details"}
+            title={hasProfileLocation ? "Profile Location (Click to view/edit profile)" : t("navbar.add_profile_details", "Add Profile Details")}
           >
             <MapPin size={12} className="text-emerald-600 shrink-0 group-hover:scale-110 transition-transform" />
             <span className="truncate">{profileLocationText}</span>
@@ -278,16 +283,8 @@ export function Navbar({ onMenuToggle }) {
 
       {/* Right Side: Language, Notifications, Profile */}
       <div className="flex items-center gap-2 sm:gap-3 lg:gap-4">
-        <select
-          value={i18n.language}
-          onChange={(e) => i18n.changeLanguage(e.target.value)}
-          aria-label="Select language"
-          className="text-xs sm:text-sm border border-gray-200 rounded-lg px-2 py-2 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        >
-          <option value="en">English</option>
-          <option value="hi">हिंदी</option>
-          <option value="mr">मराठी</option>
-        </select>
+        <LanguageSwitcher variant="navbar" />
+
         {/* Notification Menu */}
         <div className="relative" ref={notifRef}>
           <button
@@ -310,11 +307,11 @@ export function Navbar({ onMenuToggle }) {
               <div className="p-3.5 sm:p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold text-gray-900 text-sm">
-                    Notifications
+                    {t("navbar.notifications", "Notifications")}
                   </h3>
                   {unreadCount > 0 && (
                     <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                      {unreadCount} new
+                      {unreadCount} {t("navbar.new_badge", "new")}
                     </span>
                   )}
                 </div>
@@ -324,7 +321,7 @@ export function Navbar({ onMenuToggle }) {
                     onClick={markAllRead}
                     className="text-xs text-emerald-700 hover:text-emerald-800 font-medium hover:underline"
                   >
-                    Mark all read
+                    {t("navbar.mark_all_read", "Mark all read")}
                   </button>
                 )}
               </div>
@@ -386,7 +383,7 @@ export function Navbar({ onMenuToggle }) {
 
               <div className="p-2.5 bg-gray-50/80 border-t border-gray-100 text-center">
                 <span className="text-[11px] text-gray-500">
-                  KIRAN Realtime Intelligence Dispatcher
+                  {t("navbar.intelligence_dispatcher", "KIRAN Realtime Intelligence Dispatcher")}
                 </span>
               </div>
             </div>
@@ -417,10 +414,10 @@ export function Navbar({ onMenuToggle }) {
               </div>
               <span className="text-[11px] text-gray-500 font-medium capitalize">
                 {user?.role === "buyer"
-                  ? "Verified Buyer"
+                  ? t("roles.verified_buyer", "Verified Buyer")
                   : user?.role === "fpo"
-                  ? "FPO Coordinator"
-                  : "Registered Farmer"}
+                  ? t("roles.fpo_coordinator", "FPO Coordinator")
+                  : t("roles.registered_farmer", "Registered Farmer")}
               </span>
             </div>
           </Link>
@@ -431,8 +428,8 @@ export function Navbar({ onMenuToggle }) {
               logout();
               navigate("/");
             }}
-            title="Sign Out"
-            aria-label="Sign Out"
+            title={t("navbar.sign_out", "Sign Out")}
+            aria-label={t("navbar.sign_out", "Sign Out")}
             className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
           >
             <LogOut size={18} />

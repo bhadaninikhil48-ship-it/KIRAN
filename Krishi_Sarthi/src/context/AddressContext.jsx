@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useState, useEffect, useContext, useCallback } from "react";
+import { createContext, useState, useEffect, useContext, useCallback, useMemo } from "react";
 import { AuthContext } from "./AuthContext";
 import api from "../services/api";
 
@@ -102,11 +102,8 @@ export function AddressProvider({ children }) {
         }
       })();
     } else {
-      const timer = setTimeout(() => {
-        setAddresses([]);
-        setSelectedAddressId(null);
-      }, 0);
-      return () => clearTimeout(timer);
+      setAddresses((prev) => (prev.length === 0 ? prev : []));
+      setSelectedAddressId((prev) => (prev === null ? prev : null));
     }
     return () => {
       active = false;
@@ -114,15 +111,19 @@ export function AddressProvider({ children }) {
   }, [token, user?.id]);
 
   // Derive default address (is_default === 1 or first address)
-  const defaultAddress = addresses.find((a) => Boolean(a.is_default)) || addresses[0] || null;
+  const defaultAddress = useMemo(
+    () => addresses.find((a) => Boolean(a.is_default)) || addresses[0] || null,
+    [addresses]
+  );
 
   // Derive currently selected address
-  const selectedAddress =
-    addresses.find((a) => String(a.id) === String(selectedAddressId)) ||
-    defaultAddress;
+  const selectedAddress = useMemo(
+    () => addresses.find((a) => String(a.id) === String(selectedAddressId)) || defaultAddress,
+    [addresses, selectedAddressId, defaultAddress]
+  );
 
   // Set active selection
-  const selectAddress = (addressOrId) => {
+  const selectAddress = useCallback((addressOrId) => {
     const id = typeof addressOrId === "object" ? addressOrId?.id : addressOrId;
     setSelectedAddressId(id ? String(id) : null);
     try {
@@ -134,23 +135,23 @@ export function AddressProvider({ children }) {
     } catch (e) {
       console.warn("Session storage unavailable", e);
     }
-  };
+  }, []);
 
   // Add address
-  const addAddress = async (addressData) => {
+  const addAddress = useCallback(async (addressData) => {
     try {
       setError(null);
       const res = await api.post("/api/addresses", addressData);
       const newAddress = res?.address;
       if (newAddress) {
-        const updated = [newAddress, ...addresses.filter((a) => a.id !== newAddress.id)];
-        if (newAddress.is_default) {
-          updated.forEach((a) => {
-            if (a.id !== newAddress.id) a.is_default = 0;
-          });
-        }
-        setAddresses(updated);
-        syncLocalCache(user?.id, updated);
+        setAddresses((prev) => {
+          const filtered = prev
+            .filter((a) => a.id !== newAddress.id)
+            .map((a) => (newAddress.is_default ? { ...a, is_default: 0 } : a));
+          const updated = [newAddress, ...filtered];
+          syncLocalCache(user?.id, updated);
+          return updated;
+        });
         selectAddress(newAddress.id);
         return newAddress;
       }
@@ -160,18 +161,24 @@ export function AddressProvider({ children }) {
       setError(err.message || "Failed to save address");
       throw err;
     }
-  };
+  }, [user?.id, selectAddress]);
 
   // Remove address
-  const removeAddress = async (id) => {
+  const removeAddress = useCallback(async (id) => {
     try {
       setError(null);
       await api.delete(`/api/addresses/${id}`);
-      const updated = addresses.filter((a) => a.id !== id);
-      setAddresses(updated);
-      syncLocalCache(user?.id, updated);
-      if (String(selectedAddressId) === String(id)) {
-        selectAddress(updated[0]?.id || null);
+      let nextSelected = undefined;
+      setAddresses((prev) => {
+        const updated = prev.filter((a) => a.id !== id);
+        syncLocalCache(user?.id, updated);
+        if (String(selectedAddressId) === String(id)) {
+          nextSelected = updated[0]?.id || null;
+        }
+        return updated;
+      });
+      if (nextSelected !== undefined) {
+        selectAddress(nextSelected);
       }
       return true;
     } catch (err) {
@@ -179,19 +186,21 @@ export function AddressProvider({ children }) {
       setError(err.message || "Failed to delete address");
       throw err;
     }
-  };
+  }, [user?.id, selectedAddressId, selectAddress]);
 
   // Set default address
-  const setAsDefault = async (id) => {
+  const setAsDefault = useCallback(async (id) => {
     try {
       setError(null);
       await api.patch(`/api/addresses/${id}/default`);
-      const updated = addresses.map((a) => ({
-        ...a,
-        is_default: a.id === id ? 1 : 0,
-      }));
-      setAddresses(updated);
-      syncLocalCache(user?.id, updated);
+      setAddresses((prev) => {
+        const updated = prev.map((a) => ({
+          ...a,
+          is_default: a.id === id ? 1 : 0,
+        }));
+        syncLocalCache(user?.id, updated);
+        return updated;
+      });
       selectAddress(id);
       return true;
     } catch (err) {
@@ -199,20 +208,20 @@ export function AddressProvider({ children }) {
       setError(err.message);
       throw err;
     }
-  };
+  }, [user?.id, selectAddress]);
 
   // Open Address Manager (Flipkart-style selection modal)
-  const openAddressManager = (options = {}) => {
+  const openAddressManager = useCallback((options = {}) => {
     setFlowContext(options.flowContext || "normal");
     setIsManagerOpen(true);
-  };
+  }, []);
 
-  const closeAddressManager = () => {
+  const closeAddressManager = useCallback(() => {
     setIsManagerOpen(false);
-  };
+  }, []);
 
   // Open Add Address Modal (Current Location vs Manual)
-  const openAddAddress = (options = {}) => {
+  const openAddAddress = useCallback((options = {}) => {
     setFlowContext(options.flowContext || "normal");
     setAddModalInitialMode(options.mode || null);
     if (options.onSuccess) {
@@ -221,15 +230,15 @@ export function AddressProvider({ children }) {
       setOnAddressCreatedCallback(null);
     }
     setIsAddModalOpen(true);
-  };
+  }, []);
 
-  const closeAddAddress = () => {
+  const closeAddAddress = useCallback(() => {
     setIsAddModalOpen(false);
     setAddModalInitialMode(null);
-  };
+  }, []);
 
   // Preserve form data for Sell New Crop
-  const preserveSellFormData = (formData) => {
+  const preserveSellFormData = useCallback((formData) => {
     setPreservedSellForm(formData);
     try {
       if (formData) {
@@ -240,35 +249,60 @@ export function AddressProvider({ children }) {
     } catch (e) {
       console.warn("Session storage unavailable", e);
     }
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      addresses,
+      defaultAddress,
+      selectedAddress,
+      loading,
+      error,
+      flowContext,
+      setFlowContext,
+      isManagerOpen,
+      openAddressManager,
+      closeAddressManager,
+      isAddModalOpen,
+      addModalInitialMode,
+      openAddAddress,
+      closeAddAddress,
+      onAddressCreatedCallback,
+      fetchAddresses,
+      addAddress,
+      removeAddress,
+      setAsDefault,
+      selectAddress,
+      preservedSellForm,
+      preserveSellFormData,
+    }),
+    [
+      addresses,
+      defaultAddress,
+      selectedAddress,
+      loading,
+      error,
+      flowContext,
+      isManagerOpen,
+      openAddressManager,
+      closeAddressManager,
+      isAddModalOpen,
+      addModalInitialMode,
+      openAddAddress,
+      closeAddAddress,
+      onAddressCreatedCallback,
+      fetchAddresses,
+      addAddress,
+      removeAddress,
+      setAsDefault,
+      selectAddress,
+      preservedSellForm,
+      preserveSellFormData,
+    ]
+  );
 
   return (
-    <AddressContext.Provider
-      value={{
-        addresses,
-        defaultAddress,
-        selectedAddress,
-        loading,
-        error,
-        flowContext,
-        setFlowContext,
-        isManagerOpen,
-        openAddressManager,
-        closeAddressManager,
-        isAddModalOpen,
-        addModalInitialMode,
-        openAddAddress,
-        closeAddAddress,
-        onAddressCreatedCallback,
-        fetchAddresses,
-        addAddress,
-        removeAddress,
-        setAsDefault,
-        selectAddress,
-        preservedSellForm,
-        preserveSellFormData,
-      }}
-    >
+    <AddressContext.Provider value={contextValue}>
       {children}
     </AddressContext.Provider>
   );

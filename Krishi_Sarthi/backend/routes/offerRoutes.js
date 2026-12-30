@@ -31,7 +31,7 @@ router.get(
 router.patch(
   "/:id/status",
   protect,
-  allowRoles("buyer"),
+  allowRoles("buyer", "farmer", "fpo"),
   updateOfferStatus
 );
 

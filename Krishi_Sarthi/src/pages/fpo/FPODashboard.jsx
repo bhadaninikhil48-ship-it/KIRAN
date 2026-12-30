@@ -1,5 +1,6 @@
 import { useState, useEffect, useContext } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   TrendingUp,
   Store,
@@ -22,8 +23,14 @@ import { Card } from "../../components/ui/Card";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { CropImage } from "../../components/ui/CropImage";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+} from "../../utils/translationHelpers";
 
 export function FPODashboard() {
+  const { t } = useTranslation();
   const { user } = useContext(AuthContext);
   const [fpoProfile, setFpoProfile] = useState(null);
   const [openRequirements, setOpenRequirements] = useState([]);
@@ -67,7 +74,7 @@ export function FPODashboard() {
       }
     } catch (err) {
       console.error("Error loading FPO dashboard data:", err);
-      setError("Failed to load FPO data.");
+      setError(t("common.loading"));
     } finally {
       setLoading(false);
     }
@@ -84,14 +91,14 @@ export function FPODashboard() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              {fpoProfile?.fpo_name || "FPO Collective Command"}
+              {fpoProfile?.fpo_name || t("fpo.dashboard_title")}
             </h1>
             <Badge variant="emerald" dot>
-              Cluster Aggregator
+              {t("fpo.cluster_aggregator")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500 max-w-xl">
-            Welcome, <strong className="text-gray-800">{user?.name || "FPO Leader"}</strong>. Aggregate smallholder harvest volumes, track bulk buyer demand, and manage direct trade contracts.
+            {t("buyer_dashboard.welcomeBack")}, <strong className="text-gray-800">{user?.name || t("common.fpo")}</strong>. {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
@@ -102,11 +109,11 @@ export function FPODashboard() {
             icon={RefreshCw}
             onClick={loadData}
           >
-            Refresh
+            {t("common.refresh")}
           </Button>
           <Link to="/markets">
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold" icon={Store}>
-              Mandi Prices
+              {t("fpo.mandi_rates")}
             </Button>
           </Link>
         </div>
@@ -125,7 +132,7 @@ export function FPODashboard() {
           <Card className="p-5 border-gray-200/90 group-hover:border-emerald-300 transition-all">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Farmer Members
+                {t("fpo.farmer_members")}
               </span>
               <div className="p-2 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-100 transition-colors">
                 <Users size={18} />
@@ -136,8 +143,8 @@ export function FPODashboard() {
                 {fpoProfile ? fpoProfile.total_members_count : "0"}
               </span>
               <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                <span>{fpoProfile?.active_members_count || 0} active in pool</span>
-                <span className="text-emerald-600 font-semibold group-hover:underline">Manage &rarr;</span>
+                <span>{fpoProfile?.active_members_count || 0} {t("fpo.active_in_pool")}</span>
+                <span className="text-emerald-600 font-semibold group-hover:underline">{t("fpo.manage")} &rarr;</span>
               </p>
             </div>
           </Card>
@@ -148,7 +155,7 @@ export function FPODashboard() {
           <Card className="p-5 border-gray-200/90 group-hover:border-emerald-300 transition-all">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Aggregated Lots
+                {t("fpo.aggregated_lots")}
               </span>
               <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100 transition-colors">
                 <Package size={18} />
@@ -159,8 +166,8 @@ export function FPODashboard() {
                 {lotStats.aggregated_lots}
               </span>
               <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                <span>{lotStats.total_lots} total lots created</span>
-                <span className="text-emerald-600 font-semibold group-hover:underline">View Lots &rarr;</span>
+                <span>{lotStats.total_lots} {t("fpo.ready_for_market")}</span>
+                <span className="text-emerald-600 font-semibold group-hover:underline">{t("common.view")} &rarr;</span>
               </p>
             </div>
           </Card>
@@ -171,7 +178,7 @@ export function FPODashboard() {
           <Card className="p-5 border-gray-200/90 group-hover:border-emerald-300 transition-all">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Submitted Bids
+                {t("fpo.active_bids")}
               </span>
               <div className="p-2 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-100 transition-colors">
                 <FileText size={18} />
@@ -182,8 +189,8 @@ export function FPODashboard() {
                 {offersCount}
               </span>
               <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                <span>Active marketplace offers</span>
-                <span className="text-amber-700 font-semibold group-hover:underline">Bids &rarr;</span>
+                <span>{t("fpo.active_bids")}</span>
+                <span className="text-amber-700 font-semibold group-hover:underline">{t("common.details")} &rarr;</span>
               </p>
             </div>
           </Card>
@@ -194,7 +201,7 @@ export function FPODashboard() {
           <Card className="p-5 border-gray-200/90 group-hover:border-emerald-300 transition-all">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Trade Contracts
+                {t("fpo.active_contracts")}
               </span>
               <div className="p-2 rounded-xl bg-purple-50 text-purple-600 group-hover:bg-purple-100 transition-colors">
                 <ReceiptText size={18} />
@@ -205,8 +212,8 @@ export function FPODashboard() {
                 {contractsCount}
               </span>
               <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                <span>Enforceable digital deeds</span>
-                <span className="text-purple-700 font-semibold group-hover:underline">Deeds &rarr;</span>
+                <span>{t("fpo.in_fulfillment")}</span>
+                <span className="text-purple-700 font-semibold group-hover:underline">{t("fpo.view_contracts")} &rarr;</span>
               </p>
             </div>
           </Card>
@@ -221,25 +228,25 @@ export function FPODashboard() {
           </div>
           <div className="flex-1">
             <h3 className="text-base font-bold text-gray-900">
-              KIRAN FPO Aggregation Protocol
+              {t("fpo.dashboard_title")}
             </h3>
             <p className="text-xs sm:text-sm text-gray-600 mt-1 leading-relaxed">
-              As an FPO partner, you connect individual smallholders into aggregated freight lots to negotiate directly with verified enterprise buyers. This eliminates middlemen exploitation, lowers per-quintal transportation freight, and guarantees transparent settlement.
+              {t("fpo.dashboard_subtitle")}
             </p>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
               <Link to="/fpo/members">
                 <Button size="xs" variant="outline" icon={Users}>
-                  1. Enroll Farmers
+                  1. {t("fpo.add_farmer")}
                 </Button>
               </Link>
               <Link to="/fpo/lots">
                 <Button size="xs" variant="outline" icon={Package}>
-                  2. Aggregate Lots
+                  2. {t("fpo.create_lot")}
                 </Button>
               </Link>
               <Link to="/fpo/marketplace">
                 <Button size="xs" className="bg-emerald-600 hover:bg-emerald-700 text-white" icon={ShoppingBasket}>
-                  3. Bid on Demand
+                  3. {t("fpo.pool_and_bid")}
                 </Button>
               </Link>
             </div>
@@ -252,13 +259,13 @@ export function FPODashboard() {
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
             <ShoppingBasket size={18} className="text-emerald-600" />
-            Active Institutional Demands Suitable for Aggregation ({openRequirements.length})
+            {t("fpo.recent_buyer_demands")} ({openRequirements.length})
           </h2>
           <Link
             to="/fpo/marketplace"
             className="text-xs font-semibold text-emerald-600 hover:text-emerald-800 flex items-center gap-1"
           >
-            Open Marketplace Exchange <ArrowRight size={13} />
+            {t("fpo.view_demands")} <ArrowRight size={13} />
           </Link>
         </div>
 
@@ -269,7 +276,7 @@ export function FPODashboard() {
         ) : openRequirements.length === 0 ? (
           <Card className="p-8 text-center border-dashed border-gray-200">
             <p className="text-sm text-gray-500">
-              No open buyer demands currently listed in the exchange.
+              {t("common.none")}
             </p>
           </Card>
         ) : (
@@ -285,32 +292,32 @@ export function FPODashboard() {
                         className="rounded-xl shadow-xs shrink-0 border border-gray-200 mt-0.5"
                       />
                       <div>
-                        <h3 className="font-bold text-gray-900 text-base">{req.crop_name}</h3>
+                        <h3 className="font-bold text-gray-900 text-base">{translateCrop(req.crop_name, t)}</h3>
                         <p className="text-xs text-gray-500">
-                          Buyer: <strong>{req.buyer_name || "Enterprise Buyer"}</strong>
+                          {t("common.buyer")}: <strong>{req.buyer_name || t("common.buyer")}</strong>
                         </p>
                       </div>
                     </div>
                     <Badge variant="blue">
-                      {req.quality_grade || "Grade A"}
+                      {translateGrade(req.quality_grade, t)}
                     </Badge>
                   </div>
 
                   <div className="space-y-1.5 my-3 py-2 border-t border-b border-gray-100 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Target Volume:</span>
+                      <span className="text-gray-400">{t("common.quantity")}:</span>
                       <span className="font-bold text-gray-800">
-                        {Number(req.quantity).toLocaleString()} {req.unit}
+                        {Number(req.quantity).toLocaleString()} {translateUnit(req.unit, t)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Budget Ceiling:</span>
+                      <span className="text-gray-400">{t("buyer_requirements.targetPrice")}:</span>
                       <span className="font-bold text-emerald-700">
-                        ₹{Number(req.max_price || req.target_price || 0).toLocaleString()} / {req.unit}
+                        ₹{Number(req.max_price || req.target_price || 0).toLocaleString()} / {translateUnit(req.unit, t)}
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-gray-400">Destination Hub:</span>
+                      <span className="text-gray-400">{t("buyer_requirements.warehouseLocation")}:</span>
                       <span className="font-medium text-gray-700 flex items-center gap-1">
                         <MapPin size={11} className="text-gray-400" />
                         {req.location || req.delivery_location || "Regional Hub"}
@@ -320,10 +327,10 @@ export function FPODashboard() {
                 </div>
 
                 <div className="pt-2 flex items-center justify-between text-xs text-gray-400 border-t border-gray-100">
-                  <span>Demand #{req.id}</span>
+                  <span>#{req.id}</span>
                   <Link to="/fpo/marketplace">
                     <Button size="xs" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold" icon={Send}>
-                      Bid Consignment
+                      {t("fpo.pool_and_bid")}
                     </Button>
                   </Link>
                 </div>

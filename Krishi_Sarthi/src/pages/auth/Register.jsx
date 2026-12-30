@@ -1,5 +1,6 @@
 import { useState, useEffect, useContext } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { AuthContext } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 
 export function Register() {
+  const { t } = useTranslation();
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -72,6 +74,17 @@ export function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+
+    if (!formData.password || formData.password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+
+    if (formData.password.length > 72) {
+      setError("Password must not exceed 72 characters.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -100,22 +113,22 @@ export function Register() {
   const roles = [
     {
       id: "farmer",
-      title: "Farmer",
-      subtitle: "Sell Produce & Discover Prices",
+      title: t("common.farmer", "Farmer"),
+      subtitle: t("auth.role_farmer", "Sell Produce & Discover Prices"),
       icon: Leaf,
       activeColor: "border-emerald-600 bg-emerald-50/80 text-emerald-900 ring-2 ring-emerald-500/20",
     },
     {
       id: "fpo",
-      title: "FPO",
-      subtitle: "Aggregate Collective Supply",
+      title: t("common.fpo", "FPO"),
+      subtitle: t("auth.role_fpo", "Aggregate Collective Supply"),
       icon: Users,
       activeColor: "border-teal-600 bg-teal-50/80 text-teal-900 ring-2 ring-teal-500/20",
     },
     {
       id: "buyer",
-      title: "Buyer",
-      subtitle: "Procure Directly from Source",
+      title: t("common.buyer", "Buyer"),
+      subtitle: t("auth.role_buyer", "Procure Directly from Source"),
       icon: ShoppingBasket,
       activeColor: "border-blue-600 bg-blue-50/80 text-blue-900 ring-2 ring-blue-500/20",
     },
@@ -146,11 +159,11 @@ export function Register() {
                   size={14}
                   className="transition-transform group-hover:-translate-x-0.5"
                 />
-                <span>Back to KIRAN</span>
+                <span>{t("common.back", "Back to KIRAN")}</span>
               </Link>
 
               <Badge variant="emerald" dot size="sm">
-                Instant Access
+                SIH 2026
               </Badge>
             </div>
 
@@ -165,10 +178,10 @@ export function Register() {
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-950 tracking-tight">
-                  Join KIRAN Network
+                  {t("auth.register_title", "Join KIRAN Network")}
                 </h1>
                 <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-                  Create your account to start trading on the digital agricultural exchange.
+                  {t("auth.register_subtitle", "Connect directly with verified buyers, APMC mandis, and FPOs across India.")}
                 </p>
               </div>
             </div>
@@ -191,7 +204,7 @@ export function Register() {
               {/* Role Selection Cards */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-2">
-                  Select Your Platform Role *
+                  {t("auth.role_select", "Select Your Platform Role")} *
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {roles.map((r) => {
@@ -231,7 +244,7 @@ export function Register() {
               {/* Full Name Input */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Full Name / Organization *
+                  {t("auth.full_name", "Full Name / Organization")} *
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
@@ -252,7 +265,7 @@ export function Register() {
               {/* Email Address Input */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Email Address *
+                  {t("auth.email_or_phone", "Email Address")} *
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
@@ -273,7 +286,7 @@ export function Register() {
               {/* Password Input with Visibility Toggle */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Create Password *
+                  {t("auth.password", "Create Password")} *
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
@@ -283,7 +296,9 @@ export function Register() {
                     type={showPassword ? "text" : "password"}
                     name="password"
                     required
-                    placeholder="Minimum 6 characters"
+                    minLength={8}
+                    maxLength={72}
+                    placeholder="Minimum 8 characters"
                     value={formData.password}
                     onChange={handleChange}
                     className="w-full pl-10 pr-11 py-2.5 bg-gray-50/60 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-all"
@@ -297,6 +312,9 @@ export function Register() {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                <p className="mt-1 text-[11px] text-gray-500">
+                  Must be between 8 and 72 characters.
+                </p>
               </div>
 
               {/* Submit Button */}
@@ -307,19 +325,19 @@ export function Register() {
                 className="w-full mt-2 font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-xs hover:shadow transition-all"
                 icon={ArrowRight}
               >
-                Complete Registration
+                {loading ? t("auth.registering", "Creating Account...") : t("auth.register", "Complete Registration")}
               </Button>
             </form>
 
             {/* Bottom Link to Login */}
             <div className="mt-5 pt-4 border-t border-gray-100 text-center">
               <p className="text-xs sm:text-sm text-gray-500">
-                Already registered on KIRAN?{" "}
+                {t("auth.already_have_account", "Already have an account?")}{" "}
                 <Link
                   to="/login"
                   className="text-emerald-700 font-bold hover:text-emerald-900 hover:underline transition-colors"
                 >
-                  Sign In instead
+                  {t("auth.sign_in", "Sign In instead")}
                 </Link>
               </p>
             </div>

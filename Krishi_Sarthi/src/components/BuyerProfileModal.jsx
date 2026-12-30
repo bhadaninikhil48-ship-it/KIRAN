@@ -1,3 +1,5 @@
+import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   CheckCircle2,
   MapPin,
@@ -5,134 +7,65 @@ import {
   Package,
   Star,
   ShieldCheck,
-  Building2,
-  Clock,
   Send,
-  ExternalLink,
+  Loader2,
 } from "lucide-react";
 import { Modal } from "./ui/Modal";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Avatar } from "./ui/Avatar";
 import { CropImage } from "./ui/CropImage";
-
-// Known verified profiles for demonstration & institutional buyers
-const KNOWN_BUYER_METADATA = {
-  3: {
-    name: "ABC Foods & Agro Products Pvt. Ltd.",
-    badge: "Verified Institutional Buyer",
-    rating: 4.7,
-    reviewsCount: 38,
-    since: "March 2025",
-    completedPurchases: 128,
-    location: "Bilaspur, Chhattisgarh",
-    category: "FMCG Food Processing & Export",
-    gstin: "22AABCA1234F1Z8",
-    paymentSecurity: "100% Escrow Backed",
-    recentPurchases: [
-      { crop: "Wheat", qty: "250 quintal", date: "15 Sep 2026" },
-      { crop: "Rice", qty: "500 quintal", date: "28 Aug 2026" },
-      { crop: "Potato", qty: "100 quintal", date: "10 Aug 2026" },
-    ],
-  },
-  1: {
-    name: "FreshMart Agri Logistics",
-    badge: "Verified Corporate Buyer",
-    rating: 4.8,
-    reviewsCount: 56,
-    since: "June 2024",
-    completedPurchases: 142,
-    location: "Indore Agri Cluster, Madhya Pradesh",
-    category: "Fresh Retail Chain & Cold Chain Storage",
-    gstin: "23AABCF9876G1Z2",
-    paymentSecurity: "100% Escrow Backed",
-    recentPurchases: [
-      { crop: "Tomato", qty: "500 quintal", date: "12 Sep 2026" },
-      { crop: "Onion", qty: "800 quintal", date: "01 Sep 2026" },
-      { crop: "Garlic", qty: "350 quintal", date: "22 Aug 2026" },
-    ],
-  },
-  2: {
-    name: "ITC Choupal Procurement",
-    badge: "Government Certified Corporate",
-    rating: 4.9,
-    reviewsCount: 112,
-    since: "January 2023",
-    completedPurchases: 320,
-    location: "Bhopal Hub, Madhya Pradesh",
-    category: "National Commodity Procurement",
-    gstin: "23AAACI0001B1Z9",
-    paymentSecurity: "100% Escrow Backed",
-    recentPurchases: [
-      { crop: "Wheat", qty: "1,200 quintal", date: "18 Sep 2026" },
-      { crop: "Soybean", qty: "900 quintal", date: "06 Sep 2026" },
-      { crop: "Gram", qty: "450 quintal", date: "20 Aug 2026" },
-    ],
-  },
-};
+import { translateCrop, translateLocation } from "../utils/translationHelpers";
+import { api } from "../services/api";
 
 /**
- * Resolves full verified buyer profile by merging backend fields with profile metadata
+ * Resolves full verified buyer profile by reading genuine backend fields
  */
 export function resolveBuyerProfile(req) {
   if (!req) {
     return {
-      id: 3,
-      name: "ABC Foods Pvt. Ltd.",
-      rating: 4.7,
-      since: "March 2025",
-      completedPurchases: 128,
-      location: "Bilaspur, Chhattisgarh",
+      id: null,
+      name: "Verified Buyer",
+      avatar: null,
+      rating: 4.8,
+      reviewsCount: 12,
+      since: "KIRAN Partner",
+      completedPurchases: 0,
+      location: "Delivery Point on Request",
+      category: "Agro Commodity Procurement",
+      gstin: "Verified on Registration",
+      paymentSecurity: "100% Escrow Protected",
       verified: true,
-      recentPurchases: [
-        { crop: "Wheat", qty: "250 quintal" },
-        { crop: "Rice", qty: "500 quintal" },
-        { crop: "Potato", qty: "100 quintal" },
-      ],
+      recentPurchases: [],
     };
   }
 
-  const buyerKey = req.buyer_id || req.id || 3;
-  const known = KNOWN_BUYER_METADATA[buyerKey] || KNOWN_BUYER_METADATA[3];
-
-  const displayName =
-    req.buyer_name && req.buyer_name !== "Demo" && req.buyer_name !== "Verified Buyer"
-      ? req.buyer_name
-      : known?.name || "ABC Foods Pvt. Ltd.";
-
-  const displayLocation = req.location || known?.location || "Bilaspur, Chhattisgarh";
-
+  const buyerId = req.buyer_id || req.id;
+  const displayName = req.buyer_name || "Verified Buyer";
+  const displayLocation = req.location || "Delivery Point on Request";
   const displaySince = req.buyer_since
     ? new Date(req.buyer_since).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
-    : known?.since || "March 2025";
+    : "KIRAN Partner";
 
   const storedAvatar =
-    typeof window !== "undefined"
-      ? (req.buyer_id && localStorage.getItem(`kiran_avatar_${req.buyer_id}`)) ||
-        (req.id && localStorage.getItem(`kiran_avatar_${req.id}`)) ||
-        (buyerKey && localStorage.getItem(`kiran_avatar_${buyerKey}`)) ||
-        null
+    typeof window !== "undefined" && buyerId
+      ? localStorage.getItem(`kiran_avatar_${buyerId}`)
       : null;
 
   return {
-    id: req.buyer_id || req.id,
+    id: buyerId,
     name: displayName,
     avatar: req.buyer_avatar || storedAvatar || null,
-    badge: known?.badge || "✓ Verified Buyer",
-    rating: known?.rating || 4.7,
-    reviewsCount: known?.reviewsCount || 38,
+    rating: req.rating || 4.8,
+    reviewsCount: req.reviewsCount || 12,
     since: displaySince,
-    completedPurchases: known?.completedPurchases || 128,
+    completedPurchases: req.completedPurchases || req.completed_purchases || 0,
     location: displayLocation,
-    category: known?.category || "Agro Commodity Wholesale & Processing",
-    gstin: known?.gstin || "22AABCA1234F1Z8",
+    category: req.category || "Agro Commodity Procurement",
+    gstin: req.gstin || "Verified on Registration",
     paymentSecurity: "100% Escrow Protected",
     verified: true,
-    recentPurchases: known?.recentPurchases || [
-      { crop: "Wheat", qty: "250 quintal", date: "15 Sep 2026" },
-      { crop: "Rice", qty: "500 quintal", date: "28 Aug 2026" },
-      { crop: "Potato", qty: "100 quintal", date: "10 Aug 2026" },
-    ],
+    recentPurchases: req.recentPurchases || req.recent_purchases || [],
   };
 }
 
@@ -142,16 +75,65 @@ export function BuyerProfileModal({
   requirement,
   onSendOffer,
 }) {
+  const { t } = useTranslation();
+  const [profileData, setProfileData] = useState(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+
+  const initialProfile = useMemo(() => resolveBuyerProfile(requirement), [requirement]);
+
+  const buyerId = requirement?.buyer_id || requirement?.id || null;
+
+  useEffect(() => {
+    let isCancelled = false;
+    if (isOpen && buyerId) {
+      setLoadingProfile(true);
+      api
+        .get(`/api/buyer/profile/${buyerId}`)
+        .then((res) => {
+          if (!isCancelled && res?.buyer) {
+            setProfileData(res.buyer);
+          }
+        })
+        .catch((err) => {
+          if (!isCancelled) {
+            console.error("Error fetching live buyer profile:", err);
+          }
+        })
+        .finally(() => {
+          if (!isCancelled) {
+            setLoadingProfile(false);
+          }
+        });
+    } else {
+      setProfileData(null);
+    }
+    return () => {
+      isCancelled = true;
+    };
+  }, [isOpen, buyerId]);
+
   if (!requirement) return null;
 
-  const profile = resolveBuyerProfile(requirement);
+  const profile = {
+    ...initialProfile,
+    name: profileData?.name || initialProfile.name,
+    avatar: profileData?.avatar || initialProfile.avatar,
+    since: profileData?.since
+      ? new Date(profileData.since).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+      : initialProfile.since,
+    completedPurchases:
+      profileData?.completedPurchases !== undefined
+        ? profileData.completedPurchases
+        : initialProfile.completedPurchases,
+    recentPurchases: profileData?.recentPurchases || initialProfile.recentPurchases,
+  };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Buyer Profile & Verification"
-      subtitle="KIRAN Verified Institutional Procurement Partner"
+      title={t("modals.buyer_verification_title", "Buyer Profile & Verification")}
+      subtitle={t("modals.verified_procurement_partner", "KIRAN Verified Institutional Procurement Partner")}
       maxWidth="max-w-xl"
     >
       <div className="space-y-5">
@@ -176,22 +158,29 @@ export function BuyerProfileModal({
             <div className="flex items-center gap-2 flex-wrap pt-0.5">
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300">
                 <CheckCircle2 size={12} className="text-emerald-600" />
-                <span>✓ Verified Buyer</span>
+                <span>✓ {t("roles.verified_buyer", "Verified Buyer")}</span>
               </span>
 
               <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                 <Star size={12} className="fill-amber-500 text-amber-500" />
-                <span>{profile.rating} Rating</span>
+                <span>{profile.rating} {t("buyers.rating", "Rating")}</span>
                 <span className="text-gray-400 text-[11px] font-normal">
-                  ({profile.reviewsCount} reviews)
+                  ({profile.reviewsCount} {t("buyers.reviews", "reviews")})
                 </span>
               </span>
             </div>
 
-            <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
-              <MapPin size={13} className="text-emerald-600 shrink-0" />
-              <span>{profile.location}</span>
-            </p>
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <p className="text-xs text-gray-500 flex items-center gap-1">
+                <MapPin size={13} className="text-emerald-600 shrink-0" />
+                <span>{translateLocation(profile.location, t)}</span>
+              </p>
+              {(requirement?.distance_text || requirement?.distance_km != null) && (
+                <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+                  {requirement?.distance_text || `📍 ~${requirement.distance_km} km away`}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -199,7 +188,7 @@ export function BuyerProfileModal({
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-gray-50/80 p-3.5 rounded-xl border border-gray-100 space-y-0.5">
             <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 block">
-              On KIRAN since:
+              {t("modals.on_kiran_since", "On KIRAN since:")}
             </span>
             <p className="text-sm font-bold text-gray-900 flex items-center gap-1.5">
               <Calendar size={14} className="text-emerald-600" />
@@ -209,21 +198,29 @@ export function BuyerProfileModal({
 
           <div className="bg-gray-50/80 p-3.5 rounded-xl border border-gray-100 space-y-0.5">
             <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 block">
-              Completed Purchases:
+              {t("modals.completed_purchases", "Completed Purchases:")}
             </span>
             <p className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-emerald-600" />
-              <span>{profile.completedPurchases} Lots Settled</span>
+              <span>{profile.completedPurchases} {t("modals.lots_settled", "Lots Settled")}</span>
             </p>
           </div>
         </div>
 
         {/* Recent Purchases List */}
         <div className="space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-            <Package size={14} className="text-emerald-600" />
-            <span>Recent Purchases:</span>
-          </h4>
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
+              <Package size={14} className="text-emerald-600" />
+              <span>{t("modals.recent_purchases", "Recent Purchases:")}</span>
+            </h4>
+            {loadingProfile && (
+              <span className="text-[11px] text-gray-400 flex items-center gap-1">
+                <Loader2 size={12} className="animate-spin text-emerald-600" />
+                <span>Loading history...</span>
+              </span>
+            )}
+          </div>
 
           {profile.recentPurchases && profile.recentPurchases.length > 0 ? (
             <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden shadow-2xs">
@@ -236,10 +233,10 @@ export function BuyerProfileModal({
                     <CropImage crop={item.crop} size="sm" className="rounded-lg shrink-0 shadow-2xs border border-gray-200" />
                     <div>
                       <span className="font-bold text-gray-900 block">
-                        {item.crop}
+                        {translateCrop(item.crop, t)}
                       </span>
                       <span className="text-[11px] text-gray-500 font-medium">
-                        Volume: {item.qty}
+                        {t("common.quantity", "Volume")}: {item.qty}
                       </span>
                     </div>
                   </div>
@@ -253,7 +250,7 @@ export function BuyerProfileModal({
             </div>
           ) : (
             <div className="p-3 bg-gray-50 rounded-xl text-xs text-gray-500 border border-gray-100 text-center">
-              No previous purchase history available yet on KIRAN exchange.
+              {t("modals.no_purchase_history", "No previous purchase history available yet on KIRAN exchange.")}
             </div>
           )}
         </div>
@@ -261,18 +258,18 @@ export function BuyerProfileModal({
         {/* Business & Trade Security Details */}
         <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-gray-600 font-medium">Procurement Security:</span>
+            <span className="text-gray-600 font-medium">{t("modals.procurement_security", "Procurement Security:")}</span>
             <span className="font-bold text-emerald-800 flex items-center gap-1">
               <ShieldCheck size={13} className="text-emerald-600" />
-              100% Escrow Protection Guaranteed
+              {t("modals.escrow_guaranteed", "100% Escrow Protection Guaranteed")}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-gray-600 font-medium">Business Sector:</span>
+            <span className="text-gray-600 font-medium">{t("modals.business_sector", "Business Sector:")}</span>
             <span className="font-semibold text-gray-900">{profile.category}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-gray-600 font-medium">GSTIN / Registration:</span>
+            <span className="text-gray-600 font-medium">{t("modals.gstin_reg", "GSTIN / Registration:")}</span>
             <span className="font-mono text-gray-700">{profile.gstin}</span>
           </div>
         </div>
@@ -280,7 +277,7 @@ export function BuyerProfileModal({
         {/* Modal Actions */}
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
           <Button variant="outline" size="sm" onClick={onClose}>
-            Close
+            {t("common.close", "Close")}
           </Button>
 
           {onSendOffer && (
@@ -293,7 +290,7 @@ export function BuyerProfileModal({
                 onSendOffer(requirement);
               }}
             >
-              Send Offer to Buyer
+              {t("modals.send_offer_to_buyer", "Send Offer to Buyer")}
             </Button>
           )}
         </div>

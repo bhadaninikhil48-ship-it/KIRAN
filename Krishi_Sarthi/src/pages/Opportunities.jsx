@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useContext } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   TrendingUp,
   MapPin,
@@ -30,7 +31,17 @@ import { api } from "../services/api";
 import { AuthContext } from "../context/AuthContext";
 import { BuyerProfileModal, resolveBuyerProfile } from "../components/BuyerProfileModal";
 import { BuyerOfferDetailsModal } from "../components/BuyerOfferDetailsModal";
+import { MspAlertModal } from "../components/MspAlertModal";
+import { checkMspThreshold } from "../utils/mspClient";
 import { normalizeCropName } from "../utils/cropImageMap";
+import {
+  translateCrop,
+  translateDistrict,
+  translateState,
+  translateUnit,
+  translateGrade,
+  translateLocation,
+} from "../utils/translationHelpers";
 
 /**
  * Normalizes commercial metrics:
@@ -113,20 +124,26 @@ function getCommercialMetrics(req, marketPrices = []) {
 }
 
 export function Opportunities() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
   const { user } = useContext(AuthContext);
-
-  const farmerOrigin =
-    (user?.district && user?.state ? `${user.district}, ${user.state}` : null) ||
-    (user?.village && user?.state ? `${user.village}, ${user.state}` : null) ||
-    user?.location?.replace(" • ", ", ") ||
-    (user?.id && localStorage.getItem(`kiran_location_${user.id}`)?.replace(" • ", ", ")) ||
-    "Indore, Madhya Pradesh";
 
   // Data states
   const [requirements, setRequirements] = useState([]);
+  const [callerOriginData, setCallerOriginData] = useState(null);
   const [marketPrices, setMarketPrices] = useState([]);
   const [myProduce, setMyProduce] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const farmerOrigin =
+    callerOriginData?.full_address ||
+    [callerOriginData?.village_locality, callerOriginData?.district, callerOriginData?.state, callerOriginData?.pincode ? `PIN: ${callerOriginData.pincode}` : null]
+      .filter(Boolean)
+      .join(", ") ||
+    (user?.district && user?.state ? `${user.district}, ${user.state}` : null) ||
+    (user?.village && user?.state ? `${user.village}, ${user.state}` : null) ||
+    (user?.location ? user.location.replace(" • ", ", ") : null) ||
+    "";
 
   // Filter & View states
   const [viewMode, setViewMode] = useState("all"); // 'all' | 'listed'
@@ -152,7 +169,16 @@ export function Opportunities() {
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [createdOfferData, setCreatedOfferData] = useState(null);
 
+  // MSP Advisory Alert Modal State
+  const [mspAlertModal, setMspAlertModal] = useState({
+    isOpen: false,
+    mspData: null,
+    actionType: "default",
+    onProceed: null,
+  });
+
   const containerRef = useRef(null);
+  const hasAnimatedRef = useRef(false);
 
   // Fetch opportunities, mandi benchmarks, and farmer's listed produce
   const loadOpportunitiesData = async () => {
@@ -165,6 +191,7 @@ export function Opportunities() {
       ]);
 
       setRequirements(buyerRes?.requirements || []);
+      setCallerOriginData(buyerRes?.caller_origin || null);
       setMarketPrices(marketRes?.prices || []);
       setMyProduce(prodRes?.produce || []);
     } catch (err) {
@@ -261,18 +288,18 @@ export function Opportunities() {
     return list;
   }, [processedOpportunities, viewMode, selectedCommodity, searchQuery]);
 
-  // Stagger animation on cards
+  // Stagger animation ONCE after initial load (never re-fade cards on search/filter typing)
   useEffect(() => {
-    if (containerRef.current && !loading) {
+    if (containerRef.current && !loading && !hasAnimatedRef.current) {
+      hasAnimatedRef.current = true;
       animateStagger(containerRef.current.querySelectorAll(".opp-card-anim"), {
         delay: 0.04,
       });
     }
-  }, [loading, viewMode, selectedCommodity, searchQuery]);
+  }, [loading]);
 
-  // Offer Submission Handler
-  const handleSendOfferSubmit = async (e) => {
-    e.preventDefault();
+  // Offer Submission Handler with MSP Protection
+  const executeSendOfferSubmit = async (confirmBelowMsp = false) => {
     if (!selectedBuyerForOffer) return;
 
     setSubmittingOffer(true);
@@ -284,6 +311,7 @@ export function Opportunities() {
         offer_price: Number(offerPrice),
         quantity: Number(offerQuantity),
         message: offerMessage,
+        confirm_below_msp: confirmBelowMsp,
       };
 
       const res = await api.post("/api/offers", payload);
@@ -296,13 +324,50 @@ export function Opportunities() {
         unit: selectedBuyerForOffer.unit || "quintal",
       });
 
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
       setOfferModalOpen(false);
       setSuccessModalOpen(true);
     } catch (err) {
-      setOfferError(err.message || "Failed to submit offer to buyer");
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "default",
+          onProceed: () => executeSendOfferSubmit(true),
+        });
+      } else {
+        setOfferError(err.message || t("opportunities.failed_submit_offer", "Failed to submit offer to buyer"));
+      }
     } finally {
       setSubmittingOffer(false);
     }
+  };
+
+  const handleSendOfferSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedBuyerForOffer) return;
+
+    // Check MSP before submitting offer to buyer
+    const check = await checkMspThreshold({
+      crop: selectedBuyerForOffer.crop_name,
+      price: Number(offerPrice),
+      unit: selectedBuyerForOffer.unit || "quintal",
+      grade: selectedBuyerForOffer.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "default",
+        onProceed: () => executeSendOfferSubmit(true),
+      });
+      return;
+    }
+
+    await executeSendOfferSubmit(false);
   };
 
   return (
@@ -312,20 +377,20 @@ export function Opportunities() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              Best Selling Opportunities Matrix
+              {t("opportunities.title", "Best Selling Opportunities")}
             </h1>
             <Badge variant="emerald" className="hidden sm:inline-flex">
-              Live Mandi & Buyer Match
+              {t("opportunities.live_mandi_feeds", "Live Mandi Feeds")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Discover verified open procurement requirements ranked by the best estimated commercial return for your harvest.
+            {t("opportunities.subtitle", "Algorithmic recommendations ranked by highest net realization after logistics and mandi fees.")}
           </p>
         </div>
 
         <Link to="/sell?action=new" state={{ newCrop: true }}>
           <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 font-semibold shadow-xs shrink-0">
-            List Fresh Produce Lot
+            {t("opportunities.list_produce", "List Produce")}
           </Button>
         </Link>
       </div>
@@ -342,10 +407,10 @@ export function Opportunities() {
                 onChange={(e) => setSelectedCommodity(e.target.value)}
                 className="text-xs font-semibold py-2"
               >
-                <option value="All">All Commodities ({allOpportunitiesCount})</option>
+                <option value="All">{t("opportunities.all_commodities", "All Commodities")} ({allOpportunitiesCount})</option>
                 {availableCommodities.map((crop) => (
                   <option key={crop} value={crop}>
-                    {crop}
+                    {translateCrop(crop, t)}
                   </option>
                 ))}
               </Select>
@@ -362,7 +427,7 @@ export function Opportunities() {
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                All Opportunities ({allOpportunitiesCount})
+                {t("opportunities.all_opportunities", { count: allOpportunitiesCount, defaultValue: `All Opportunities (${allOpportunitiesCount})` })}
               </button>
 
               <button
@@ -374,7 +439,7 @@ export function Opportunities() {
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                <span>For Your Listed Crops</span>
+                <span>{t("opportunities.for_your_listed_crops", "For Your Listed Crops")}</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
                     viewMode === "listed"
@@ -391,7 +456,7 @@ export function Opportunities() {
           {/* Right Controls: Quick Search Input */}
           <div className="w-full md:w-72">
             <Input
-              placeholder="Search crop, buyer, or location..."
+              placeholder={t("opportunities.search_placeholder", "Search crop, buyer, or location...")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               icon={Search}
@@ -406,7 +471,7 @@ export function Opportunities() {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-semibold text-emerald-800 flex items-center gap-1">
                 <Sparkles size={13} className="text-emerald-600" />
-                Active Listed Crops ({activeListedCropNames.length}):
+                {t("opportunities.active_listed_crops", { count: activeListedCropNames.length, defaultValue: `Active Listed Crops (${activeListedCropNames.length}):` })}
               </span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {activeListedCropNames.map((c) => (
@@ -419,7 +484,7 @@ export function Opportunities() {
                     }}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200 transition-colors cursor-pointer"
                   >
-                    <span>{c}</span>
+                    <span>{translateCrop(c, t)}</span>
                   </button>
                 ))}
               </div>
@@ -431,7 +496,7 @@ export function Opportunities() {
                 onClick={() => setSelectedCommodity("All")}
                 className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
               >
-                Clear Commodity Filter
+                {t("opportunities.clear_commodity_filter", "Clear Commodity Filter")}
               </button>
             )}
           </div>
@@ -441,23 +506,23 @@ export function Opportunities() {
       {/* Main Content Area */}
       {loading ? (
         <div className="min-h-[40vh] flex items-center justify-center">
-          <LoadingState message="Calculating highest commercial return opportunities across mandis and verified buyers..." />
+          <LoadingState message={t("opportunities.loading_calculating", "Calculating highest commercial return opportunities across mandis and verified buyers...")} />
         </div>
       ) : filteredAndRankedOpportunities.length === 0 ? (
         viewMode === "listed" && activeListedCropNames.length === 0 ? (
           <EmptyState
-            title="No Active Produce Lots Listed Yet"
-            description="You currently have no available produce lots listed for sale. Publish your harvest lot in Sell Produce to unlock instant buyer matching."
+            title={t("opportunities.no_produce_listed_title", "No Active Produce Lots Listed Yet")}
+            description={t("opportunities.no_produce_listed_desc", "You currently have no available produce lots listed for sale. Publish your harvest lot in Sell Produce to unlock instant buyer matching.")}
             icon={ShoppingBag}
-            actionLabel="List Produce Lot"
-            onAction={() => window.location.assign("/sell?action=new")}
+            actionLabel={t("opportunities.list_produce_action", "List Produce Lot")}
+            onAction={() => navigate("/sell?action=new")}
           />
         ) : (
           <EmptyState
-            title="No Matching Opportunities Found"
-            description="There are currently no open procurement requirements matching your selected commodity and filter criteria."
+            title={t("opportunities.no_matching_opps_title", "No Matching Opportunities Found")}
+            description={t("opportunities.no_matching_opps_desc", "There are currently no open procurement requirements matching your selected commodity and filter criteria.")}
             icon={TrendingUp}
-            actionLabel="Reset Filter"
+            actionLabel={t("opportunities.reset_filter", "Reset Filter")}
             onAction={() => {
               setSelectedCommodity("All");
               setViewMode("all");
@@ -487,7 +552,7 @@ export function Opportunities() {
                     setProfileModalOpen(true);
                   }}
                   className="group flex items-start gap-3 cursor-pointer select-none min-w-0"
-                  title="Click to view verified buyer profile"
+                  title={t("opportunities.view_buyer_profile", "Click to view verified buyer profile")}
                 >
                   <Avatar
                     name={opp.profile.name}
@@ -502,14 +567,25 @@ export function Opportunities() {
                       <h3 className="font-bold text-gray-900 group-hover:text-emerald-700 transition-colors text-sm sm:text-base truncate">
                         {opp.profile.name}
                       </h3>
-                      <span className="text-emerald-600 shrink-0" title="Verified Buyer">
+                      <span className="text-emerald-600 shrink-0" title={t("opportunities.verified_buyer_tooltip", "Verified Buyer")}>
                         <CheckCircle2 size={14} />
                       </span>
                     </div>
-                    <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5 truncate">
-                      <MapPin size={12} className="text-gray-400 shrink-0" />
-                      <span className="truncate">{opp.location || opp.profile.location}</span>
-                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <p className="text-xs text-gray-500 flex items-center gap-1 truncate">
+                        <MapPin size={12} className="text-gray-400 shrink-0" />
+                        <span className="truncate">
+                          {opp.buyer_delivery_address
+                            ? translateLocation(opp.buyer_delivery_address, t)
+                            : opp.location
+                            ? translateLocation(opp.location, t)
+                            : "Address not available"}
+                        </span>
+                      </p>
+                      <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100/80 shrink-0">
+                        {opp.distance_text || (opp.distance_km != null ? `📍 ~${opp.distance_km} km away` : "📍 Distance unavailable")}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -517,7 +593,7 @@ export function Opportunities() {
                 <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                   {opp.isListedMatch && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                      <Check size={12} /> Matches Listed Lot
+                      <Check size={12} /> {t("opportunities.matches_listed_lot", "Matches Listed Lot")}
                     </span>
                   )}
                   <span
@@ -527,7 +603,9 @@ export function Opportunities() {
                         : "bg-gray-100 text-gray-700 border border-gray-200/80"
                     }`}
                   >
-                    {idx === 0 && viewMode === "all" ? "★ #1 Top Return" : `Rank #${idx + 1}`}
+                    {idx === 0 && viewMode === "all"
+                      ? t("opportunities.top_return", "★ #1 Top Return")
+                      : t("opportunities.rank_n", { rank: idx + 1, defaultValue: `Rank #${idx + 1}` })}
                   </span>
                 </div>
               </div>
@@ -541,7 +619,7 @@ export function Opportunities() {
                   setOfferDetailsModalOpen(true);
                 }}
                 className="group/crop flex items-center justify-between gap-4 p-3.5 rounded-xl bg-gray-50/70 hover:bg-emerald-50/40 border border-gray-100 hover:border-emerald-200 transition-all cursor-pointer"
-                title="Click to view complete opportunity & commercial specs"
+                title={t("opportunities.view_specs_tooltip", "Click to view complete opportunity & commercial specs")}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <CropImage
@@ -552,16 +630,16 @@ export function Opportunities() {
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-lg sm:text-xl font-black text-gray-900 group-hover/crop:text-emerald-700 transition-colors">
-                        {opp.crop_name}
+                        {translateCrop(opp.crop_name, t)}
                       </h4>
                       {opp.quality_grade && (
                         <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
-                          {opp.quality_grade}
+                          {translateGrade(opp.quality_grade, t)}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-gray-500">
-                      Req #{opp.id} • Direct Procurement Contract
+                      {t("opportunities.req_prefix", { id: opp.id, defaultValue: `Req #${opp.id}` })} • {t("opportunities.direct_contract", "Direct Procurement Contract")}
                     </p>
                   </div>
                 </div>
@@ -569,19 +647,19 @@ export function Opportunities() {
                 {/* Quoted Rate / Ceiling Block */}
                 <div className="text-right shrink-0">
                   <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider">
-                    Buyer Ceiling Rate
+                    {t("opportunities.buyer_ceiling_rate", "Buyer Ceiling Rate")}
                   </span>
                   <div className="flex items-baseline justify-end gap-1">
                     <span className="text-xl sm:text-2xl font-black text-emerald-700">
-                      {opp.max_price ? `₹${Number(opp.max_price).toLocaleString()}` : "Open Rate"}
+                      {opp.max_price ? `₹${Number(opp.max_price).toLocaleString()}` : t("opportunities.open_rate", "Open Rate")}
                     </span>
                     <span className="text-xs font-semibold text-gray-500">
-                      / {opp.unit || "quintal"}
+                      / {translateUnit(opp.unit || "quintal", t)}
                     </span>
                   </div>
                   {opp.estimatedLotValue && (
                     <span className="text-[11px] font-semibold text-gray-600 block mt-0.5">
-                      Est. Value: ₹{opp.estimatedLotValue.toLocaleString()}
+                      {t("opportunities.est_value", { value: opp.estimatedLotValue.toLocaleString(), defaultValue: `Est. Value: ₹${opp.estimatedLotValue.toLocaleString()}` })}
                     </span>
                   )}
                 </div>
@@ -591,44 +669,44 @@ export function Opportunities() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 text-xs border-y border-gray-100">
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                    Session / Need By
+                    {t("opportunities.session_need_by", "Session / Need By")}
                   </span>
                   <span className="font-semibold text-gray-800 flex items-center gap-1 mt-0.5">
                     <Calendar size={12} className="text-emerald-600 shrink-0" />
-                    {opp.required_by ? opp.required_by.split("T")[0] : "Prompt Dispatch"}
+                    {opp.required_by ? opp.required_by.split("T")[0] : t("opportunities.prompt_dispatch", "Prompt Dispatch")}
                   </span>
                 </div>
 
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                    Available Volume
+                    {t("opportunities.available_volume", "Available Volume")}
                   </span>
                   <span className="font-semibold text-gray-800 flex items-center gap-1 mt-0.5">
                     <Package size={12} className="text-emerald-600 shrink-0" />
-                    {opp.quantity ? `${opp.quantity} ${opp.unit || "q"}` : "Any Quantity"}
+                    {opp.quantity ? `${opp.quantity} ${translateUnit(opp.unit || "q", t)}` : t("opportunities.any_quantity", "Any Quantity")}
                   </span>
                 </div>
 
                 <div>
-                  <span className="text-gray-400 block text-[10px] uppercase font-semibold" title="Official Government MSP">
-                    MSP Status
+                  <span className="text-gray-400 block text-[10px] uppercase font-semibold" title={t("opportunities.msp_status_tooltip", "Official Government MSP")}>
+                    {t("opportunities.msp_status", "MSP Status")}
                   </span>
                   <span className="font-semibold text-gray-500 mt-0.5 block">
-                    MSP Unavailable
+                    {t("opportunities.msp_unavailable", "MSP Unavailable")}
                   </span>
                   {opp.apmcMinPrice && (
                     <span className="text-[10px] text-gray-500 block mt-0.5 font-medium">
-                      APMC Min: ₹{opp.apmcMinPrice.toLocaleString()}/q
+                      {t("opportunities.apmc_min", { price: opp.apmcMinPrice.toLocaleString(), defaultValue: `APMC Min: ₹${opp.apmcMinPrice.toLocaleString()}/q` })}
                     </span>
                   )}
                 </div>
 
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                    Estimated Return
+                    {t("opportunities.estimated_return", "Estimated Return")}
                   </span>
                   <span className="font-bold text-emerald-800 mt-0.5 block">
-                    {opp.ratePerQuintal ? `₹${opp.ratePerQuintal.toLocaleString()}/q` : "Open"}
+                    {opp.ratePerQuintal ? `₹${opp.ratePerQuintal.toLocaleString()}/q` : t("opportunities.open", "Open")}
                   </span>
                   {opp.diffVsModal !== null ? (
                     <span
@@ -637,14 +715,14 @@ export function Opportunities() {
                       }`}
                     >
                       {opp.diffVsModal > 0
-                        ? `+₹${opp.diffVsModal.toLocaleString()}/q vs Mandi`
+                        ? t("opportunities.vs_mandi_premium", { diff: opp.diffVsModal.toLocaleString(), defaultValue: `+₹${opp.diffVsModal.toLocaleString()}/q vs Mandi` })
                         : opp.diffVsModal < 0
-                        ? `-₹${Math.abs(opp.diffVsModal).toLocaleString()}/q vs Mandi`
-                        : "Matches Mandi benchmark"}
+                        ? t("opportunities.vs_mandi_discount", { diff: Math.abs(opp.diffVsModal).toLocaleString(), defaultValue: `-₹${Math.abs(opp.diffVsModal).toLocaleString()}/q vs Mandi` })
+                        : t("opportunities.matches_mandi", "Matches Mandi benchmark")}
                     </span>
                   ) : (
                     <span className="text-[10px] text-gray-400 block mt-0.5">
-                      Benchmark pending
+                      {t("opportunities.benchmark_pending", "Benchmark pending")}
                     </span>
                   )}
                 </div>
@@ -663,7 +741,7 @@ export function Opportunities() {
                     setOfferDetailsModalOpen(true);
                   }}
                 >
-                  View Details
+                  {t("opportunities.view_details", "View Details")}
                 </Button>
 
                 <Button
@@ -682,7 +760,7 @@ export function Opportunities() {
                     setOfferModalOpen(true);
                   }}
                 >
-                  Submit Offer to Buyer
+                  {t("opportunities.submit_offer_to_buyer", "Submit Offer to Buyer")}
                 </Button>
               </div>
             </Card>
@@ -721,7 +799,7 @@ export function Opportunities() {
           setOfferError("");
           setOfferModalOpen(true);
         }}
-        sendActionLabel="Submit Offer to Buyer"
+        sendActionLabel={t("opportunities.submit_offer_to_buyer", "Submit Offer to Buyer")}
       />
 
       {/* MODAL 3: Submit Offer Proposal Modal */}
@@ -729,8 +807,8 @@ export function Opportunities() {
         <Modal
           isOpen={offerModalOpen}
           onClose={() => setOfferModalOpen(false)}
-          title={`Submit Offer to ${selectedBuyerForOffer.profile?.name || "Buyer"}`}
-          subtitle={`Opportunity Req #${selectedBuyerForOffer.id} • ${selectedBuyerForOffer.crop_name}`}
+          title={t("opportunities.modal_submit_title", { buyer: selectedBuyerForOffer.profile?.name || t("roles.buyer", "Buyer"), defaultValue: `Submit Offer to ${selectedBuyerForOffer.profile?.name || "Buyer"}` })}
+          subtitle={t("opportunities.modal_submit_subtitle", { id: selectedBuyerForOffer.id, crop: translateCrop(selectedBuyerForOffer.crop_name, t), defaultValue: `Opportunity Req #${selectedBuyerForOffer.id} • ${translateCrop(selectedBuyerForOffer.crop_name, t)}` })}
           maxWidth="max-w-lg"
         >
           <form onSubmit={handleSendOfferSubmit} className="space-y-4">
@@ -751,23 +829,27 @@ export function Opportunities() {
                 />
                 <div>
                   <h4 className="font-bold text-gray-900 text-sm">
-                    {selectedBuyerForOffer.crop_name}
+                    {translateCrop(selectedBuyerForOffer.crop_name, t)}
                   </h4>
                   <p className="text-xs text-gray-500">
-                    Grade: {selectedBuyerForOffer.quality_grade || "Grade A"} • Target:{" "}
-                    {selectedBuyerForOffer.quantity} {selectedBuyerForOffer.unit || "quintal"}
+                    {t("opportunities.modal_grade_target", {
+                      grade: translateGrade(selectedBuyerForOffer.quality_grade || "Grade A", t),
+                      qty: selectedBuyerForOffer.quantity,
+                      unit: translateUnit(selectedBuyerForOffer.unit || "quintal", t),
+                      defaultValue: `Grade: ${selectedBuyerForOffer.quality_grade || "Grade A"} • Target: ${selectedBuyerForOffer.quantity} ${selectedBuyerForOffer.unit || "quintal"}`
+                    })}
                   </p>
                 </div>
               </div>
 
               <div className="text-right">
                 <span className="text-[10px] text-gray-400 block uppercase font-bold">
-                  Ceiling Rate
+                  {t("opportunities.modal_ceiling_rate", "Ceiling Rate")}
                 </span>
                 <span className="font-bold text-emerald-700 text-sm">
                   {selectedBuyerForOffer.max_price
-                    ? `₹${Number(selectedBuyerForOffer.max_price).toLocaleString()} / ${selectedBuyerForOffer.unit || "q"}`
-                    : "Open Rate"}
+                    ? `₹${Number(selectedBuyerForOffer.max_price).toLocaleString()} / ${translateUnit(selectedBuyerForOffer.unit || "q", t)}`
+                    : t("opportunities.open_rate", "Open Rate")}
                 </span>
               </div>
             </div>
@@ -775,13 +857,13 @@ export function Opportunities() {
             {/* Input: Offer Price */}
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Proposed Price (₹ per {selectedBuyerForOffer.unit || "quintal"}) *
+                {t("opportunities.modal_proposed_price", { unit: translateUnit(selectedBuyerForOffer.unit || "quintal", t), defaultValue: `Proposed Price (₹ per ${selectedBuyerForOffer.unit || "quintal"}) *` })}
               </label>
               <Input
                 type="number"
                 step="any"
                 required
-                placeholder="Enter your proposed rate per unit"
+                placeholder={t("opportunities.modal_proposed_price_placeholder", "Enter your proposed rate per unit")}
                 value={offerPrice}
                 onChange={(e) => setOfferPrice(e.target.value)}
               />
@@ -790,13 +872,13 @@ export function Opportunities() {
             {/* Input: Offer Quantity */}
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Quantity Available ({selectedBuyerForOffer.unit || "quintal"}) *
+                {t("opportunities.modal_qty_available", { unit: translateUnit(selectedBuyerForOffer.unit || "quintal", t), defaultValue: `Quantity Available (${selectedBuyerForOffer.unit || "quintal"}) *` })}
               </label>
               <Input
                 type="number"
                 step="any"
                 required
-                placeholder="Enter quantity you can supply"
+                placeholder={t("opportunities.modal_qty_placeholder", "Enter quantity you can supply")}
                 value={offerQuantity}
                 onChange={(e) => setOfferQuantity(e.target.value)}
               />
@@ -805,7 +887,7 @@ export function Opportunities() {
             {/* Calculated Total Payout Preview */}
             {offerPrice && offerQuantity && (
               <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-900">
-                <span className="font-semibold">Calculated Total Deal Value:</span>
+                <span className="font-semibold">{t("opportunities.modal_total_deal_value", "Calculated Total Deal Value:")}</span>
                 <span className="font-black text-sm text-emerald-800">
                   ₹{(Number(offerPrice) * Number(offerQuantity)).toLocaleString()}
                 </span>
@@ -815,11 +897,11 @@ export function Opportunities() {
             {/* Input: Custom Message */}
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
-                Message / Dispatch Notes (Optional)
+                {t("opportunities.modal_message_label", "Message / Dispatch Notes (Optional)")}
               </label>
               <textarea
                 rows={3}
-                placeholder="E.g., Freshly harvested lot ready for prompt dispatch at farm gate..."
+                placeholder={t("opportunities.modal_message_placeholder", "E.g., Freshly harvested lot ready for prompt dispatch at farm gate...")}
                 value={offerMessage}
                 onChange={(e) => setOfferMessage(e.target.value)}
                 className="w-full text-xs rounded-xl border border-gray-300 p-2.5 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
@@ -834,7 +916,7 @@ export function Opportunities() {
                 size="sm"
                 onClick={() => setOfferModalOpen(false)}
               >
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button
                 type="submit"
@@ -843,7 +925,7 @@ export function Opportunities() {
                 icon={Send}
                 loading={submittingOffer}
               >
-                Confirm & Submit Offer
+                {t("opportunities.confirm_submit_offer", "Confirm & Submit Offer")}
               </Button>
             </div>
           </form>
@@ -855,8 +937,8 @@ export function Opportunities() {
         <Modal
           isOpen={successModalOpen}
           onClose={() => setSuccessModalOpen(false)}
-          title="Commercial Offer Successfully Sent!"
-          subtitle={`Offer ID #${createdOfferData.offerId || "101"} has been transmitted to ${createdOfferData.buyerName}`}
+          title={t("opportunities.offer_sent_success_title", "Commercial Offer Successfully Sent!")}
+          subtitle={t("opportunities.offer_sent_success_subtitle", { id: createdOfferData.offerId || "101", buyer: createdOfferData.buyerName, defaultValue: `Offer ID #${createdOfferData.offerId || "101"} has been transmitted to ${createdOfferData.buyerName}` })}
           maxWidth="max-w-md"
         >
           <div className="space-y-4 text-center py-2">
@@ -866,29 +948,29 @@ export function Opportunities() {
 
             <div className="bg-gray-50 rounded-xl p-3.5 border border-gray-100 text-xs space-y-1.5 text-left">
               <div className="flex justify-between">
-                <span className="text-gray-500">Recipient:</span>
+                <span className="text-gray-500">{t("opportunities.recipient_label", "Recipient:")}</span>
                 <span className="font-bold text-gray-900">{createdOfferData.buyerName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Crop:</span>
-                <span className="font-bold text-gray-900">{createdOfferData.crop}</span>
+                <span className="text-gray-500">{t("opportunities.crop_label", "Crop:")}</span>
+                <span className="font-bold text-gray-900">{translateCrop(createdOfferData.crop, t)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Proposed Rate:</span>
+                <span className="text-gray-500">{t("opportunities.proposed_rate_label", "Proposed Rate:")}</span>
                 <span className="font-bold text-emerald-700">
-                  ₹{Number(createdOfferData.price).toLocaleString()} / {createdOfferData.unit}
+                  ₹{Number(createdOfferData.price).toLocaleString()} / {translateUnit(createdOfferData.unit, t)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Supplied Volume:</span>
+                <span className="text-gray-500">{t("opportunities.supplied_volume_label", "Supplied Volume:")}</span>
                 <span className="font-bold text-gray-900">
-                  {createdOfferData.quantity} {createdOfferData.unit}
+                  {createdOfferData.quantity} {translateUnit(createdOfferData.unit, t)}
                 </span>
               </div>
             </div>
 
             <p className="text-xs text-gray-500">
-              The buyer will be notified of your proposal. You can track buyer responses, counter-offers, and legal contracts directly from your Offers dashboard.
+              {t("opportunities.offer_notification_note", "The buyer will be notified of your proposal. You can track buyer responses, counter-offers, and legal contracts directly from your Offers dashboard.")}
             </p>
 
             <div className="flex items-center justify-center gap-3 pt-2">
@@ -897,17 +979,27 @@ export function Opportunities() {
                 size="sm"
                 onClick={() => setSuccessModalOpen(false)}
               >
-                Close
+                {t("common.close", "Close")}
               </Button>
               <Link to="/offers">
                 <Button variant="primary" size="sm" icon={ArrowRight}>
-                  View in My Offers
+                  {t("opportunities.view_my_offers", "View in My Offers")}
                 </Button>
               </Link>
             </div>
           </div>
         </Modal>
       )}
+
+      {/* MSP Advisory Alert Modal */}
+      <MspAlertModal
+        isOpen={mspAlertModal.isOpen}
+        onClose={() => setMspAlertModal((prev) => ({ ...prev, isOpen: false }))}
+        onProceed={mspAlertModal.onProceed}
+        mspData={mspAlertModal.mspData}
+        actionType={mspAlertModal.actionType}
+        isSubmitting={submittingOffer}
+      />
     </div>
   );
 }

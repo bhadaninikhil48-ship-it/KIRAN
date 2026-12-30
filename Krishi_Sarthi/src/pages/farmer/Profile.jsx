@@ -1,4 +1,5 @@
 import { useState, useEffect, useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { AuthContext } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
@@ -55,6 +56,7 @@ const AVATAR_PRESETS = [
 ];
 
 export function Profile() {
+  const { t } = useTranslation();
   const { user, updateUser } = useContext(AuthContext);
 
   const [formData, setFormData] = useState({
@@ -72,13 +74,17 @@ export function Profile() {
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
+  const userId = user?.id;
+  const userRole = user?.role;
+
   useEffect(() => {
+    let isCancelled = false;
     const fetchProfile = async () => {
       try {
         setLoading(true);
-        if (user?.role === "farmer") {
+        if (userRole === "farmer") {
           const data = await api.get("/api/farmer/profile");
-          if (data?.profile) {
+          if (!isCancelled && data?.profile) {
             setFormData({
               name: data.profile.name || user?.name || "",
               email: data.profile.email || user?.email || "",
@@ -91,46 +97,55 @@ export function Profile() {
         } else {
           // For Buyer and other roles: load from user context and cached profile
           let cachedProfile = {};
-          if (user?.id) {
+          if (userId) {
             try {
-              const saved = localStorage.getItem(`kiran_profile_${user.id}`);
+              const saved = localStorage.getItem(`kiran_profile_${userId}`);
               if (saved) cachedProfile = JSON.parse(saved);
             } catch {}
           }
-          setFormData({
+          if (!isCancelled) {
+            setFormData({
+              name: user?.name || "",
+              email: user?.email || "",
+              phone: user?.phone || cachedProfile.phone || "",
+              village: user?.village || cachedProfile.village || "",
+              district: user?.district || cachedProfile.district || "",
+              state: user?.state || cachedProfile.state || "",
+            });
+          }
+        }
+      } catch {
+        // Gracefully keep user context data
+        let cachedProfile = {};
+        if (userId) {
+          try {
+            const saved = localStorage.getItem(`kiran_profile_${userId}`);
+            if (saved) cachedProfile = JSON.parse(saved);
+          } catch {}
+        }
+        if (!isCancelled) {
+          setFormData((prev) => ({
+            ...prev,
             name: user?.name || "",
             email: user?.email || "",
             phone: user?.phone || cachedProfile.phone || "",
             village: user?.village || cachedProfile.village || "",
             district: user?.district || cachedProfile.district || "",
             state: user?.state || cachedProfile.state || "",
-          });
+          }));
         }
-      } catch (err) {
-        // Gracefully keep user context data
-        let cachedProfile = {};
-        if (user?.id) {
-          try {
-            const saved = localStorage.getItem(`kiran_profile_${user.id}`);
-            if (saved) cachedProfile = JSON.parse(saved);
-          } catch {}
-        }
-        setFormData((prev) => ({
-          ...prev,
-          name: user?.name || "",
-          email: user?.email || "",
-          phone: user?.phone || cachedProfile.phone || "",
-          village: user?.village || cachedProfile.village || "",
-          district: user?.district || cachedProfile.district || "",
-          state: user?.state || cachedProfile.state || "",
-        }));
       } finally {
-        setLoading(false);
+        if (!isCancelled) setLoading(false);
       }
     };
 
     fetchProfile();
-  }, [user]);
+    return () => {
+      isCancelled = true;
+    };
+    // Depend only on identity primitives so updateUser() never flashes full-page LoadingState
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, userRole]);
 
   // Keep local avatar synced with context when user updates
   useEffect(() => {
@@ -299,31 +314,31 @@ export function Profile() {
   if (loading) {
     return (
       <div className="min-h-[50vh] flex items-center justify-center">
-        <LoadingState message="Loading your profile..." />
+        <LoadingState message={t("common.loading")} />
       </div>
     );
   }
 
   const roleTitle =
     user?.role === "buyer"
-      ? "Institutional Buyer Profile"
+      ? t("profile.buyer_title")
       : user?.role === "fpo"
-      ? "FPO Coordinator Profile"
-      : "Farmer Profile & Farmgate Location";
+      ? t("profile.fpo_title")
+      : t("profile.farmer_title");
 
   const roleSubtitle =
     user?.role === "buyer"
-      ? "Manage your procurement entity credentials and contact information."
+      ? t("profile.buyer_subtitle")
       : user?.role === "fpo"
-      ? "Manage your FPO aggregation cluster details and regional representation."
-      : "Keep your registered details and primary mandi district up to date for precise market matching.";
+      ? t("profile.fpo_subtitle")
+      : t("profile.farmer_subtitle");
 
   const badgeText =
     user?.role === "buyer"
-      ? "Verified Institutional Buyer"
+      ? t("buyer_offers.verified_seller")
       : user?.role === "fpo"
-      ? "FPO Cluster Coordinator"
-      : "Active Verified Farmer";
+      ? t("fpo.cluster_aggregator")
+      : t("common.farmer");
 
   return (
     <div className="space-y-6 sm:space-y-8 max-w-4xl mx-auto">
@@ -361,10 +376,10 @@ export function Profile() {
         <div>
           <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
             <Sparkles size={18} className="text-emerald-600" />
-            Profile Avatar & Visual Platform Identity
+            {t("profile.avatar_heading")}
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Your avatar appears across the top navbar, home dashboard greeting banner, and platform contracts.
+            {t("profile.avatar_subheading")}
           </p>
         </div>
 
@@ -391,7 +406,7 @@ export function Profile() {
             <div className="flex items-center gap-3 flex-wrap">
               <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors">
                 <Camera size={15} />
-                <span>Upload Photo</span>
+                <span>{t("profile.upload_photo")}</span>
                 <input
                   type="file"
                   accept="image/png, image/jpeg, image/webp"
@@ -407,19 +422,19 @@ export function Profile() {
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors cursor-pointer border border-red-200/60"
                 >
                   <Trash2 size={14} />
-                  <span>Remove Photo</span>
+                  <span>{t("profile.remove_photo")}</span>
                 </button>
               )}
             </div>
 
             <p className="text-[11px] text-gray-400">
-              Supported formats: PNG, JPG, WEBP. Max size: 5MB. Resized automatically for optimal performance.
+              {t("profile.photo_specs")}
             </p>
 
             {/* Presets Row */}
             <div className="pt-2 border-t border-gray-100">
               <span className="text-xs font-medium text-gray-600 block mb-2">
-                Or pick an agricultural role preset:
+                {t("profile.pick_preset")}
               </span>
 
               <div className="flex items-center gap-3 flex-wrap">
@@ -435,7 +450,7 @@ export function Profile() {
                           ? "border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20"
                           : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
                       }`}
-                      title={`Select ${preset.label} preset`}
+                      title={preset.label}
                     >
                       <img
                         src={preset.src}
@@ -464,11 +479,11 @@ export function Profile() {
       <Card className="p-6 sm:p-8 border-gray-200/90 shadow-sm">
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="border-b border-gray-100 pb-5">
-            <h2 className="text-base font-bold text-gray-900">Personal & Account Information</h2>
-            <p className="text-xs text-gray-500 mt-0.5">Basic identity credentials registered with KIRAN.</p>
+            <h2 className="text-base font-bold text-gray-900">{t("profile.personal_info")}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">{t("common.details")}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
               <Input
-                label="Full Name"
+                label={t("profile.full_name")}
                 name="name"
                 required
                 value={formData.name}
@@ -477,31 +492,26 @@ export function Profile() {
               />
 
               <Input
-                label="Registered Email Address"
+                label={t("profile.email_address")}
                 name="email"
                 type="email"
                 disabled
                 value={formData.email}
-                helperText="Email is your platform identity and cannot be changed"
               />
             </div>
           </div>
 
           <div>
             <h2 className="text-base font-bold text-gray-900">
-              {user?.role === "farmer"
-                ? "Farmgate & Geographic Location"
-                : "Operational & Geographic Location"}
+              {t("profile.farmgate_location")}
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              {user?.role === "farmer"
-                ? "Used for calculating transport distance and local mandi price benchmarks."
-                : "Used for regional cluster matching and logistics dispatch coordination."}
+              {t("profile.farmer_subtitle")}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
               <Input
-                label="Primary Phone Number"
+                label={t("profile.mobile_number")}
                 name="phone"
                 placeholder="10-digit mobile number"
                 value={formData.phone}
@@ -510,16 +520,16 @@ export function Profile() {
               />
 
               <Input
-                label={user?.role === "farmer" ? "Village / Cluster Name" : "City / Hub Name"}
+                label={t("profile.village_town")}
                 name="village"
-                placeholder={user?.role === "farmer" ? "e.g. Depalpur" : "e.g. Indore Central Hub"}
+                placeholder="e.g. Depalpur"
                 value={formData.village}
                 onChange={handleChange}
                 icon={MapPin}
               />
 
               <Input
-                label="District"
+                label={t("profile.district")}
                 name="district"
                 placeholder="e.g. Indore"
                 value={formData.district}
@@ -528,7 +538,7 @@ export function Profile() {
               />
 
               <Input
-                label="State"
+                label={t("profile.state")}
                 name="state"
                 placeholder="e.g. Madhya Pradesh"
                 value={formData.state}
@@ -547,7 +557,7 @@ export function Profile() {
               className="font-semibold shadow-xs"
               icon={Save}
             >
-              Save Profile Changes
+              {saving ? t("profile.saving") : t("profile.save_profile")}
             </Button>
           </div>
         </form>

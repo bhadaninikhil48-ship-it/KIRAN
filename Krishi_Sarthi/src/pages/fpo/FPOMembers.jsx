@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -23,8 +24,15 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
+import {
+  translateCrop,
+  translateDistrict,
+  translateState,
+  translateStatus,
+} from "../../utils/translationHelpers";
 
 export function FPOMembers() {
+  const { t } = useTranslation();
   const [members, setMembers] = useState([]);
   const [stats, setStats] = useState({
     total_members: 0,
@@ -64,9 +72,9 @@ export function FPOMembers() {
   const [editingMember, setEditingMember] = useState(null);
   const [updating, setUpdating] = useState(false);
 
-  const loadMembers = async () => {
+  const loadMembers = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get("/api/fpo/members");
       setMembers(res.members || []);
@@ -75,9 +83,9 @@ export function FPOMembers() {
       }
     } catch (err) {
       console.error("Error loading FPO members:", err);
-      setError(err.message || "Failed to load members.");
+      setError(err.message || t("common.loading"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -130,7 +138,7 @@ export function FPOMembers() {
       setFarmerSearchQuery("");
       setSearchedFarmers([]);
       setModalError(null);
-      await loadMembers();
+      await loadMembers({ silent: true });
     } catch (err) {
       console.error("Error adding registered farmer:", err);
       setModalError(err.message || "Failed to add registered farmer.");
@@ -161,7 +169,7 @@ export function FPOMembers() {
         membership_id: "",
       });
       setModalError(null);
-      await loadMembers();
+      await loadMembers({ silent: true });
     } catch (err) {
       console.error("Error adding offline farmer:", err);
       setModalError(err.message || "Failed to add offline farmer.");
@@ -189,7 +197,7 @@ export function FPOMembers() {
         status: editingMember.status,
       });
       setEditingMember(null);
-      await loadMembers();
+      await loadMembers({ silent: true });
     } catch (err) {
       console.error("Error updating member:", err);
       setError(err.message || "Failed to update member.");
@@ -200,11 +208,11 @@ export function FPOMembers() {
 
   // Delete/Deactivate Member
   const handleDeleteMember = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to remove/deactivate "${name}" from this FPO?`)) return;
+    if (!window.confirm(`Are you sure you want to remove "${name}"?`)) return;
     try {
       setError(null);
       await api.delete(`/api/fpo/members/${id}`);
-      await loadMembers();
+      await loadMembers({ silent: true });
     } catch (err) {
       console.error("Error deleting member:", err);
       setError(err.message || "Failed to delete member.");
@@ -230,20 +238,20 @@ export function FPOMembers() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              FPO Member Farmers
+              {t("fpo.farmer_members")}
             </h1>
             <Badge variant="emerald" dot>
-              Smallholder Collective
+              {t("fpo.member_directory")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Enrolled members supplying harvest volumes for aggregated lot creation and trade contracts.
+            {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadMembers}>
-            Refresh
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => loadMembers({ silent: true })}>
+            {t("common.refresh")}
           </Button>
           <Button
             size="sm"
@@ -251,7 +259,7 @@ export function FPOMembers() {
             icon={UserPlus}
             onClick={() => setIsAddModalOpen(true)}
           >
-            Enroll Farmer
+            {t("fpo.add_farmer")}
           </Button>
         </div>
       </div>
@@ -268,37 +276,37 @@ export function FPOMembers() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 border-gray-200">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">
-            Total Members
+            {t("fpo.total_members")}
           </span>
           <span className="text-2xl sm:text-3xl font-bold text-gray-900 mt-2 block">
             {stats.total_members}
           </span>
-          <p className="text-xs text-gray-500 mt-1">Enrolled smallholders</p>
+          <p className="text-xs text-gray-500 mt-1">{t("fpo.total_members")}</p>
         </Card>
 
         <Card className="p-5 border-gray-200">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">
-            Active Members
+            {t("common.status")}: Active
           </span>
           <span className="text-2xl sm:text-3xl font-bold text-emerald-700 mt-2 block">
             {stats.active_members}
           </span>
-          <p className="text-xs text-gray-500 mt-1">In good standing</p>
+          <p className="text-xs text-gray-500 mt-1">{t("fpo.active_in_pool")}</p>
         </Card>
 
         <Card className="p-5 border-gray-200">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">
-            KIRAN Digital Farmers
+            {t("common.farmer")} (KIRAN)
           </span>
           <span className="text-2xl sm:text-3xl font-bold text-blue-700 mt-2 block">
             {stats.registered_farmers}
           </span>
-          <p className="text-xs text-gray-500 mt-1">Direct app profiles</p>
+          <p className="text-xs text-gray-500 mt-1">Verified App Profiles</p>
         </Card>
 
         <Card className="p-5 border-gray-200">
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">
-            Offline Enrolled
+            Cooperative
           </span>
           <span className="text-2xl sm:text-3xl font-bold text-purple-700 mt-2 block">
             {stats.offline_farmers}
@@ -314,7 +322,7 @@ export function FPOMembers() {
           <input
             type="text"
             className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500 bg-white"
-            placeholder="Search member by name, phone, village, district, crop..."
+            placeholder={t("common.search")}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -324,7 +332,7 @@ export function FPOMembers() {
       {/* Members Grid / Table */}
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <LoadingState message="Loading member directory..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : filteredMembers.length === 0 ? (
         <Card className="text-center py-16 px-6 border-dashed border-2 border-gray-200">
@@ -333,12 +341,10 @@ export function FPOMembers() {
               <Users size={32} />
             </div>
             <h2 className="text-xl font-bold text-gray-900">
-              {searchTerm ? "No Matching Members Found" : "No Members Enrolled Yet"}
+              {t("common.none")}
             </h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              {searchTerm
-                ? "Try searching with a different name or phone number."
-                : "Enroll registered KIRAN farmers or add offline farmers from your cooperative to start aggregating harvest lots."}
+              {t("fpo.dashboard_subtitle")}
             </p>
             {!searchTerm && (
               <Button
@@ -347,7 +353,7 @@ export function FPOMembers() {
                 icon={UserPlus}
                 onClick={() => setIsAddModalOpen(true)}
               >
-                Enroll First Farmer
+                {t("fpo.add_farmer")}
               </Button>
             )}
           </div>
@@ -368,11 +374,11 @@ export function FPOMembers() {
                       )}
                     </h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {member.membership_id ? `ID: ${member.membership_id}` : `Member #${member.id}`}
+                      {member.membership_id ? `ID: ${member.membership_id}` : `#${member.id}`}
                     </p>
                   </div>
                   <Badge variant={member.status === "active" ? "emerald" : "gray"}>
-                    {member.status || "active"}
+                    {translateStatus(member.status || "active", t)}
                   </Badge>
                 </div>
 
@@ -387,19 +393,19 @@ export function FPOMembers() {
                     <div className="flex items-center gap-2 text-gray-600">
                       <MapPin size={13} className="text-gray-400" />
                       <span>
-                        {[member.village, member.district, member.state].filter(Boolean).join(", ")}
+                        {[member.village, translateDistrict(member.district, t), translateState(member.state, t)].filter(Boolean).join(", ")}
                       </span>
                     </div>
                   )}
                   {member.primary_crop && (
                     <div className="flex items-center gap-2 text-emerald-700 font-medium">
                       <Sprout size={13} />
-                      <span>Primary: {member.primary_crop}</span>
+                      <span>{translateCrop(member.primary_crop, t)}</span>
                     </div>
                   )}
                   {member.land_area_acres && (
                     <div className="flex items-center gap-2 text-gray-500">
-                      <span>Land Area: {member.land_area_acres} acres</span>
+                      <span>{member.land_area_acres} acres</span>
                     </div>
                   )}
                 </div>
@@ -407,7 +413,7 @@ export function FPOMembers() {
 
               <div className="pt-2 flex items-center justify-between text-xs text-gray-400 border-t border-gray-100">
                 <span className="text-[11px]">
-                  {member.is_registered_farmer === 1 ? "KIRAN Farmer" : "Cooperative Ledger"}
+                  {member.is_registered_farmer === 1 ? t("common.farmer") : "Cooperative"}
                 </span>
                 <div className="flex items-center gap-1">
                   <Button
@@ -416,7 +422,7 @@ export function FPOMembers() {
                     icon={Edit2}
                     onClick={() => setEditingMember(member)}
                   >
-                    Edit
+                    {t("common.edit")}
                   </Button>
                   <Button
                     size="xs"
@@ -425,7 +431,7 @@ export function FPOMembers() {
                     icon={Trash2}
                     onClick={() => handleDeleteMember(member.id, member.member_name)}
                   >
-                    Remove
+                    {t("common.delete")}
                   </Button>
                 </div>
               </div>
@@ -444,7 +450,7 @@ export function FPOMembers() {
           setSearchedFarmers([]);
           setModalError(null);
         }}
-        title="Enroll Farmer into FPO"
+        title={t("fpo.add_farmer")}
       >
         <div className="space-y-4">
           <div className="flex border-b border-gray-200">
@@ -460,7 +466,7 @@ export function FPOMembers() {
                 setModalError(null);
               }}
             >
-              Search Registered KIRAN Farmer
+              {t("common.search")} {t("common.farmer")}
             </button>
             <button
               type="button"
@@ -474,7 +480,7 @@ export function FPOMembers() {
                 setModalError(null);
               }}
             >
-              Add Offline Farmer
+              Offline {t("common.farmer")}
             </button>
           </div>
 
@@ -487,21 +493,17 @@ export function FPOMembers() {
 
           {addMode === "registered" ? (
             <div className="space-y-4">
-              <p className="text-xs text-gray-500">
-                Search verified farmers registered on KIRAN to link their harvest listings directly to your aggregated FPO lots.
-              </p>
-
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="Enter farmer name or phone number..."
+                  placeholder={t("common.search")}
                   className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
                   value={farmerSearchQuery}
                   onChange={(e) => setFarmerSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSearchFarmers()}
                 />
                 <Button size="sm" onClick={handleSearchFarmers} disabled={searchingFarmers} icon={Search}>
-                  {searchingFarmers ? "Searching..." : "Search"}
+                  {searchingFarmers ? t("common.loading") : t("common.search")}
                 </Button>
               </div>
 
@@ -526,14 +528,13 @@ export function FPOMembers() {
                       >
                         <div className="flex items-center justify-between">
                           <strong className="text-gray-900 text-sm">{f.name}</strong>
-                          <Badge variant="blue">Farmer #{farmerId}</Badge>
+                          <Badge variant="blue">#{farmerId}</Badge>
                         </div>
                         <div className="text-gray-500 mt-1 flex flex-wrap gap-2">
-                          <span>Ph: {f.phone || "N/A"}</span>
+                          <span>{f.phone || "N/A"}</span>
                           {(f.village || f.district || f.state) && (
-                            <span>• {[f.village, f.district, f.state].filter(Boolean).join(", ")}</span>
+                            <span>• {[f.village, translateDistrict(f.district, t), translateState(f.state, t)].filter(Boolean).join(", ")}</span>
                           )}
-                          {f.email && <span>• {f.email}</span>}
                         </div>
                       </div>
                     );
@@ -544,14 +545,10 @@ export function FPOMembers() {
               {selectedFarmer && (
                 <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-emerald-900 font-bold">Selected Farmer: {selectedFarmer.name}</p>
-                    <Badge variant="emerald">Profile #{selectedFarmer.farmer_profile_id || selectedFarmer.id}</Badge>
+                    <p className="text-emerald-900 font-bold">{selectedFarmer.name}</p>
+                    <Badge variant="emerald">#{selectedFarmer.farmer_profile_id || selectedFarmer.id}</Badge>
                   </div>
-                  <p className="text-emerald-700">Phone: {selectedFarmer.phone || "N/A"}</p>
-                  <p className="text-emerald-700">
-                    Location: {[selectedFarmer.village, selectedFarmer.district, selectedFarmer.state].filter(Boolean).join(", ") || "Location not specified"}
-                  </p>
-                  {selectedFarmer.email && <p className="text-emerald-700">Email: {selectedFarmer.email}</p>}
+                  <p className="text-emerald-700">{selectedFarmer.phone || "N/A"}</p>
                 </div>
               )}
 
@@ -564,7 +561,7 @@ export function FPOMembers() {
                     setModalError(null);
                   }}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   size="sm"
@@ -572,14 +569,14 @@ export function FPOMembers() {
                   disabled={!selectedFarmer || adding}
                   onClick={handleAddRegisteredFarmer}
                 >
-                  {adding ? "Enrolling..." : "Enroll Selected Farmer"}
+                  {adding ? t("common.loading") : t("common.confirm")}
                 </Button>
               </div>
             </div>
           ) : (
             <form onSubmit={handleAddOfflineFarmer} className="space-y-3">
               <Input
-                label="Farmer Full Name *"
+                label={`${t("common.farmer")} *`}
                 value={offlineForm.member_name}
                 onChange={(e) => setOfflineForm({ ...offlineForm, member_name: e.target.value })}
                 placeholder="e.g. Tukaram Shinde"
@@ -587,13 +584,13 @@ export function FPOMembers() {
               />
               <div className="grid grid-cols-2 gap-2">
                 <Input
-                  label="Contact Phone"
+                  label="Phone"
                   value={offlineForm.phone}
                   onChange={(e) => setOfflineForm({ ...offlineForm, phone: e.target.value })}
                   placeholder="e.g. 9876543210"
                 />
                 <Input
-                  label="Coop Membership ID"
+                  label="Coop ID"
                   value={offlineForm.membership_id}
                   onChange={(e) => setOfflineForm({ ...offlineForm, membership_id: e.target.value })}
                   placeholder="e.g. MEM-042"
@@ -601,47 +598,31 @@ export function FPOMembers() {
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <Input
-                  label="Village"
+                  label={t("common.location")}
                   value={offlineForm.village}
                   onChange={(e) => setOfflineForm({ ...offlineForm, village: e.target.value })}
-                  placeholder="e.g. Pimpalgaon"
+                  placeholder="Village"
                 />
                 <Input
-                  label="District"
+                  label={t("common.district")}
                   value={offlineForm.district}
                   onChange={(e) => setOfflineForm({ ...offlineForm, district: e.target.value })}
-                  placeholder="e.g. Nashik"
+                  placeholder="District"
                 />
                 <Input
-                  label="State"
+                  label={t("common.state")}
                   value={offlineForm.state}
                   onChange={(e) => setOfflineForm({ ...offlineForm, state: e.target.value })}
-                  placeholder="e.g. Maharashtra"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  label="Land Area (Acres)"
-                  type="number"
-                  step="0.1"
-                  value={offlineForm.land_area_acres}
-                  onChange={(e) => setOfflineForm({ ...offlineForm, land_area_acres: e.target.value })}
-                  placeholder="e.g. 4.5"
-                />
-                <Input
-                  label="Primary Crop"
-                  value={offlineForm.primary_crop}
-                  onChange={(e) => setOfflineForm({ ...offlineForm, primary_crop: e.target.value })}
-                  placeholder="e.g. Onion"
+                  placeholder="State"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-3">
                 <Button variant="outline" size="sm" type="button" onClick={() => setIsAddModalOpen(false)}>
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" type="submit" disabled={adding}>
-                  {adding ? "Saving..." : "Add Farmer"}
+                  {adding ? t("common.loading") : t("common.save")}
                 </Button>
               </div>
             </form>
@@ -654,11 +635,11 @@ export function FPOMembers() {
         <Modal
           isOpen={true}
           onClose={() => setEditingMember(null)}
-          title={`Edit Member: ${editingMember.member_name}`}
+          title={`${t("common.edit")}: ${editingMember.member_name}`}
         >
           <form onSubmit={handleUpdateMember} className="space-y-3">
             <Input
-              label="Member Full Name *"
+              label={`${t("common.farmer")} *`}
               value={editingMember.member_name || ""}
               onChange={(e) => setEditingMember({ ...editingMember, member_name: e.target.value })}
               required
@@ -670,7 +651,7 @@ export function FPOMembers() {
                 onChange={(e) => setEditingMember({ ...editingMember, phone: e.target.value })}
               />
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Status</label>
+                <label className="block text-xs font-medium text-gray-700 mb-1">{t("common.status")}</label>
                 <select
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
                   value={editingMember.status || "active"}
@@ -683,42 +664,28 @@ export function FPOMembers() {
             </div>
             <div className="grid grid-cols-3 gap-2">
               <Input
-                label="Village"
+                label={t("common.location")}
                 value={editingMember.village || ""}
                 onChange={(e) => setEditingMember({ ...editingMember, village: e.target.value })}
               />
               <Input
-                label="District"
+                label={t("common.district")}
                 value={editingMember.district || ""}
                 onChange={(e) => setEditingMember({ ...editingMember, district: e.target.value })}
               />
               <Input
-                label="State"
+                label={t("common.state")}
                 value={editingMember.state || ""}
                 onChange={(e) => setEditingMember({ ...editingMember, state: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                label="Land Area (Acres)"
-                type="number"
-                step="0.1"
-                value={editingMember.land_area_acres || ""}
-                onChange={(e) => setEditingMember({ ...editingMember, land_area_acres: e.target.value })}
-              />
-              <Input
-                label="Primary Crop"
-                value={editingMember.primary_crop || ""}
-                onChange={(e) => setEditingMember({ ...editingMember, primary_crop: e.target.value })}
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-3">
               <Button variant="outline" size="sm" type="button" onClick={() => setEditingMember(null)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" type="submit" disabled={updating}>
-                {updating ? "Saving..." : "Save Changes"}
+                {updating ? t("common.loading") : t("common.save")}
               </Button>
             </div>
           </form>

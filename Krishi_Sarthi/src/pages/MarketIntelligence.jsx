@@ -1,15 +1,14 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Search,
   Info,
   RefreshCw,
   CheckCircle2,
   TrendingUp,
+  Calendar,
 } from "lucide-react";
-
-
-
 
 import { Card, CardHeader } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
@@ -20,6 +19,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { LoadingState } from "../components/ui/LoadingState";
 import { CropImage } from "../components/ui/CropImage";
 import { animateStagger } from "../utils/animations";
+import { translateCrop, translateDistrict, translateState, translateMarket } from "../utils/translationHelpers";
 
 import PriceTrend from "../components/PriceTrend";
 
@@ -44,7 +44,59 @@ const allMandiData = [
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
+// Today's date in IST (Asia/Kolkata)
+const getTodayIST = () => {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+};
+
+// Formats YYYY-MM-DD to "23 Sep 2026"
+const formatDisplayDate = (isoDate) => {
+  if (!isoDate) return "";
+  const parts = String(isoDate).split("-");
+  if (parts.length !== 3) return isoDate;
+  const [year, month, day] = parts;
+  const monthNames = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  const mIndex = parseInt(month, 10) - 1;
+  return `${parseInt(day, 10)} ${monthNames[mIndex] || month} ${year}`;
+};
+
+// Formats database fetched_at timestamp into { date: "YYYY-MM-DD", time: "HH:mm" } in IST
+const formatLastUpdated = (timestamp) => {
+  if (!timestamp) return { date: "—", time: "" };
+  try {
+    const d = new Date(timestamp);
+    if (isNaN(d.getTime())) return { date: "—", time: "" };
+
+    const dateStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+
+    const timeStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+
+    return { date: dateStr, time: timeStr };
+  } catch {
+    return { date: "—", time: "" };
+  }
+};
+
 export function MarketIntelligence() {
+  const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
   const [cropFilter, setCropFilter] = useState("All");
   const [marketFilter, setMarketFilter] = useState("All");
@@ -52,12 +104,17 @@ export function MarketIntelligence() {
   const [quantity, setQuantity] = useState(8); // quintals
   const [isLoading, setIsLoading] = useState(false);
   const [apiData, setApiData] = useState([]);
-  const [selectedState, setSelectedState] = useState("Bihar");
+  const [selectedState, setSelectedState] = useState("Maharashtra");
   const [districts, setDistricts] = useState([]);
   const [selectedDistrict, setSelectedDistrict] = useState("");
   const [markets, setMarkets] = useState([]);
   const [selectedMarket, setSelectedMarket] = useState("");
   const [dataDate, setDataDate] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
+  const [isUserDateSelected, setIsUserDateSelected] = useState(false);
+  const [userSelectedDate, setUserSelectedDate] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState(null);
   const [selectedTrendRow, setSelectedTrendRow] = useState(null);
 
   const containerRef = useRef(null);
@@ -73,9 +130,11 @@ export function MarketIntelligence() {
     }
   }, []);
 
-
   useEffect(() => {
+    let isCancelled = false;
+
     const fetchMarketData = async () => {
+      setIsLoading(true);
       try {
         let url =
           `${API_BASE_URL}/price?state=${encodeURIComponent(selectedState)}`;
@@ -84,11 +143,14 @@ export function MarketIntelligence() {
           url += `&district=${encodeURIComponent(selectedDistrict)}`;
         }
 
-
         if (selectedMarket) {
           url += `&market=${encodeURIComponent(selectedMarket)}`;
         }
 
+        // Include date parameter ONLY if the user explicitly picked a date
+        if (isUserDateSelected && userSelectedDate) {
+          url += `&date=${encodeURIComponent(userSelectedDate)}`;
+        }
 
         const response = await fetch(url);
 
@@ -98,25 +160,40 @@ export function MarketIntelligence() {
 
         const data = await response.json();
 
-        console.log("REAL MARKET DATA =", data);
+        if (isCancelled) return;
 
         setApiData(data.records || []);
+        setLastUpdated(data.lastUpdated || null);
 
-        const date = data.records?.[0]?.arrival_date || "";
-        setDataDate(date);
+        const effectiveDate = data.selectedDate || data.records?.[0]?.arrival_date || "";
+        setDataDate(effectiveDate);
 
-
-
+        // Update picker display WITHOUT re-triggering this fetch effect
+        if (!isUserDateSelected) {
+          setSelectedDate(effectiveDate);
+        }
       } catch (error) {
-        console.error("Market API Error =", error);
+        if (!isCancelled) {
+          console.error("Market API Error =", error);
+          setApiData([]);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchMarketData();
-  }, [selectedState, selectedDistrict, selectedMarket]);
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedState, selectedDistrict, selectedMarket, userSelectedDate, isUserDateSelected, refreshTick]);
 
 
   useEffect(() => {
+    let isCancelled = false;
     const fetchDistricts = async () => {
       try {
         const stateName = selectedState
@@ -133,18 +210,21 @@ export function MarketIntelligence() {
 
         const data = await response.json();
 
-        console.log("DISTRICTS =", data.districts);
-
-        setDistricts(data.districts || []);
-        setSelectedDistrict("");
+        if (!isCancelled) {
+          setDistricts(data.districts || []);
+        }
       } catch (error) {
         console.error("District API Error =", error);
-        setDistricts([]);
-        setSelectedDistrict("");
+        if (!isCancelled) {
+          setDistricts([]);
+        }
       }
     };
 
     fetchDistricts();
+    return () => {
+      isCancelled = true;
+    };
   }, [selectedState]);
 
   useEffect(() => {
@@ -182,19 +262,40 @@ export function MarketIntelligence() {
     fetchMarkets();
   }, [selectedState, selectedDistrict]);
 
-  const handleRefresh = () => {
-    setIsLoading(true);
+  const handleDateChange = (e) => {
+    const newDate = e.target.value;
+    if (!newDate) {
+      setIsUserDateSelected(false);
+      setUserSelectedDate("");
+      setSelectedDate("");
+    } else {
+      setIsUserDateSelected(true);
+      setUserSelectedDate(newDate);
+      setSelectedDate(newDate);
+    }
+  };
 
-    setTimeout(() => {
-      setIsLoading(false);
-    }, 600);
+  const handleStateChange = (e) => {
+    setSelectedState(e.target.value);
+    setSelectedDistrict("");
+    setSelectedMarket("");
+    setIsUserDateSelected(false);
+    setUserSelectedDate("");
+    setSelectedDate("");
+  };
+
+  const handleRefresh = () => {
+    setIsUserDateSelected(false);
+    setUserSelectedDate("");
+    setSelectedDate("");
+    setRefreshTick((n) => n + 1);
   };
 
   // Filtered and sorted real API data
   const filteredData = useMemo(() => {
     return apiData
-      .map((item, index) => ({
-        id: index,
+      .map((item) => ({
+        id: `${item.state || ""}|${item.district || ""}|${item.market || ""}|${item.commodity || ""}|${item.variety || ""}|${item.grade || ""}|${item.arrival_date || ""}`,
 
         state: item.state,
         district: item.district,
@@ -203,6 +304,7 @@ export function MarketIntelligence() {
         variety: item.variety,
         grade: item.grade,
         arrivalDate: item.arrival_date,
+        fetchedAt: item.fetched_at,
 
         minPrice: Number(item.min_price),
         maxPrice: Number(item.max_price),
@@ -215,10 +317,17 @@ export function MarketIntelligence() {
         trend: null,
       }))
       .filter((item) => {
+        const q = searchQuery.toLowerCase();
         const matchesSearch =
-          item.market?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.commodity?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.state?.toLowerCase().includes(searchQuery.toLowerCase());
+          !q ||
+          item.market?.toLowerCase().includes(q) ||
+          translateMarket(item.market, t).toLowerCase().includes(q) ||
+          item.commodity?.toLowerCase().includes(q) ||
+          translateCrop(item.commodity, t).toLowerCase().includes(q) ||
+          item.state?.toLowerCase().includes(q) ||
+          translateState(item.state, t).toLowerCase().includes(q) ||
+          item.district?.toLowerCase().includes(q) ||
+          translateDistrict(item.district, t).toLowerCase().includes(q);
 
         const matchesCrop =
           cropFilter === "All" ||
@@ -241,7 +350,7 @@ export function MarketIntelligence() {
 
         return 0;
       });
-  }, [apiData, searchQuery, cropFilter, marketFilter, sortBy]);
+  }, [apiData, searchQuery, cropFilter, marketFilter, sortBy, t]);
 
 
 
@@ -262,11 +371,11 @@ export function MarketIntelligence() {
       <div className="stagger-box flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-            Market Intelligence & Mandi Analytics
+            {t("market.title", "Market Intelligence & Mandi Analytics")}
           </h1>
 
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Real-time APMC price benchmarks, arrival volumes, and logistics-adjusted net realizations.
+            {t("market.subtitle", "Real-time APMC price benchmarks, arrival volumes, and logistics-adjusted net realizations.")}
           </p>
         </div>
 
@@ -278,7 +387,7 @@ export function MarketIntelligence() {
             loading={isLoading}
             onClick={handleRefresh}
           >
-            Sync APMC Feeds
+            {t("common.refresh", "Sync APMC Feeds")}
           </Button>
         </div>
       </div>
@@ -292,37 +401,19 @@ export function MarketIntelligence() {
           {/* State Filter */}
           <Select
             value={selectedState}
-            onChange={(e) => setSelectedState(e.target.value)}
+            onChange={handleStateChange}
           >
-            <option value="Andhra Pradesh">Andhra Pradesh</option>
-            <option value="Arunachal Pradesh">Arunachal Pradesh</option>
-            <option value="Assam">Assam</option>
-            <option value="Bihar">Bihar</option>
-            <option value="Chhattisgarh">Chhattisgarh</option>
-            <option value="Goa">Goa</option>
-            <option value="Gujarat">Gujarat</option>
-            <option value="Haryana">Haryana</option>
-            <option value="Himachal Pradesh">Himachal Pradesh</option>
-            <option value="Jharkhand">Jharkhand</option>
-            <option value="Karnataka">Karnataka</option>
-            <option value="Kerala">Kerala</option>
-            <option value="Madhya Pradesh">Madhya Pradesh</option>
-            <option value="Maharashtra">Maharashtra</option>
-            <option value="Manipur">Manipur</option>
-            <option value="Meghalaya">Meghalaya</option>
-            <option value="Mizoram">Mizoram</option>
-            <option value="Nagaland">Nagaland</option>
-            <option value="Odisha">Odisha</option>
-            <option value="Punjab">Punjab</option>
-            <option value="Rajasthan">Rajasthan</option>
-            <option value="Sikkim">Sikkim</option>
-            <option value="Tamil Nadu">Tamil Nadu</option>
-            <option value="Telangana">Telangana</option>
-            <option value="Tripura">Tripura</option>
-            <option value="Uttar Pradesh">Uttar Pradesh</option>
-            <option value="Uttarakhand">Uttarakhand</option>
-            <option value="West Bengal">West Bengal</option>
-
+            {[
+              "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa",
+              "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala",
+              "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland",
+              "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana",
+              "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"
+            ].map((stateName) => (
+              <option key={stateName} value={stateName}>
+                {translateState(stateName, t)}
+              </option>
+            ))}
           </Select>
 
           <Select
@@ -332,15 +423,19 @@ export function MarketIntelligence() {
           >
             <option value="">
               {districts.length === 0
-                ? "Loading Districts..."
-                : "All District"}
+                ? t("common.loading", "Loading Districts...")
+                : `${t("common.all", "All")} ${t("common.district", "District")}`}
             </option>
 
-            {districts.map((district) => (
-              <option key={district.slug} value={district.name}>
-                {district.name}
-              </option>
-            ))}
+            {districts.map((district) => {
+              const name = typeof district === "string" ? district : (district?.name || "");
+              const key = typeof district === "string" ? district : (district?.slug || district?.name || "");
+              return (
+                <option key={key} value={name}>
+                  {translateDistrict(name, t)}
+                </option>
+              );
+            })}
           </Select>
 
           <Select
@@ -350,32 +445,34 @@ export function MarketIntelligence() {
           >
             <option value="">
               {!selectedDistrict
-                ? "Select District First"
+                ? t("common.filter", "Select District First")
                 : markets.length === 0
-                  ? "Loading Markets..."
-                  : "All Markets"}
+                  ? t("common.loading", "Loading Markets...")
+                  : `${t("common.all", "All")} ${t("market.mandi_name", "Markets")}`}
             </option>
 
             {markets.map((market) => (
               <option key={market} value={market}>
-                {market}
+                {translateMarket(market, t)}
               </option>
             ))}
           </Select>
 
           {/* Search */}
           <Input
-            placeholder="Search commodity, mandi, state..."
+            placeholder={t("market.search_placeholder", "Search commodity, mandi, state...")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             icon={Search}
           />
 
-          <div className="flex items-center border border-gray-200 rounded-lg px-3 bg-white h-full">
-            <span className="text-sm text-gray-700">
-              {dataDate || "Loading..."}
-            </span>
-          </div>
+          <Input
+            type="date"
+            value={selectedDate}
+            onChange={handleDateChange}
+            max={getTodayIST()}
+            className="text-sm text-gray-700 bg-white"
+          />
 
         </div>
 
@@ -392,19 +489,50 @@ export function MarketIntelligence() {
           />
 
         ) : filteredData.length === 0 ? (
-
-          <EmptyState
-            title="No Mandi Price Records Found"
-            description="No markets match your search criteria. Try adjusting the crop or market filters."
-            actionLabel="Reset All Filters"
-            onAction={() => {
-              setSearchQuery("");
-              setCropFilter("All");
-              setMarketFilter("All");
-              setSortBy("modalPriceDesc");
-            }}
-          />
-
+          apiData.length === 0 ? (
+            <EmptyState
+              title={
+                isUserDateSelected && selectedDate
+                  ? `Oops! We don't have price data available for ${
+                      selectedDistrict && selectedDistrict.trim() && selectedDistrict !== "All District"
+                        ? `${translateDistrict(selectedDistrict.trim(), t)}, ${translateState(selectedState.trim(), t)}`
+                        : translateState(selectedState.trim(), t)
+                    } on ${formatDisplayDate(selectedDate)}.`
+                  : `Oops! We don't have price data available for ${
+                      selectedDistrict && selectedDistrict.trim() && selectedDistrict !== "All District"
+                        ? `${translateDistrict(selectedDistrict.trim(), t)}, ${translateState(selectedState.trim(), t)}`
+                        : translateState(selectedState.trim(), t)
+                    }.`
+              }
+              description={
+                isUserDateSelected
+                  ? "No APMC mandi price records were recorded for this date. Try selecting a different date or view the latest available market data."
+                  : "No APMC mandi price records have been published for this location yet. Try selecting a different district or state."
+              }
+              actionLabel={isUserDateSelected ? "Show Latest Available Date" : "Reset All Filters"}
+              onAction={() => {
+                setSearchQuery("");
+                setCropFilter("All");
+                setMarketFilter("All");
+                setSortBy("modalPriceDesc");
+                setIsUserDateSelected(false);
+                setUserSelectedDate("");
+                setSelectedDate("");
+              }}
+            />
+          ) : (
+            <EmptyState
+              title="No Mandi Price Records Found"
+              description="No markets match your search criteria. Try adjusting the crop or market filters."
+              actionLabel="Reset All Filters"
+              onAction={() => {
+                setSearchQuery("");
+                setCropFilter("All");
+                setMarketFilter("All");
+                setSortBy("modalPriceDesc");
+              }}
+            />
+          )
         ) : (
 
           <>
@@ -423,42 +551,35 @@ export function MarketIntelligence() {
                     <tr>
 
                       <th className="py-4 px-5">
-                        Commodity
+                        {t("market.commodity", "Commodity")}
                       </th>
                       <th className="py-4 px-5">
-                        APMC Market
-                      </th>
-
-                      <th className="py-4 px-5">
-                        Min Price
+                        {t("market.mandi_name", "APMC Market")}
                       </th>
 
                       <th className="py-4 px-5">
-                        Max Price
+                        {t("market.min_rate", "Min Price")}
                       </th>
 
                       <th className="py-4 px-5">
-                        Modal Price
+                        {t("market.max_rate", "Max Price")}
                       </th>
 
                       <th className="py-4 px-5">
-                        Last Updated On
+                        {t("market.modal_rate", "Modal Price")}
                       </th>
 
                       <th className="py-4 px-5">
-                        Est. Net Realization
+                        {t("market.reported_on", "Last Updated On")}
                       </th>
 
-                      {/* 
                       <th className="py-4 px-5">
-                        Arrival
-                      </th> */}
-
-                      <th className="py-4 px-5">
-                        Price Trend
+                        {t("opportunities.net_realization", "Est. Net Realization")}
                       </th>
 
-
+                      <th className="py-4 px-5">
+                        {t("market.trend", "Price Trend")}
+                      </th>
 
                     </tr>
 
@@ -492,10 +613,10 @@ export function MarketIntelligence() {
                               />
                               <div>
                                 <div className="font-bold text-stone-900 text-base sm:text-lg leading-tight">
-                                  {row.commodity}
+                                  {translateCrop(row.commodity, t)}
                                 </div>
                                 <span className="text-[11px] text-stone-500 font-medium mt-0.5 block">
-                                  Mandi Benchmark
+                                  {t("dashboard.liveMandiBenchmark", "Mandi Benchmark")}
                                 </span>
                               </div>
                             </div>
@@ -506,10 +627,10 @@ export function MarketIntelligence() {
 
 
                             <div className="font-semibold text-stone-800">
-                              {row.market}
+                              {translateMarket(row.market, t)}
                             </div>
                             <span className="text-xs text-stone-500">
-                              {row.district}
+                              {translateDistrict(row.district, t)}
                             </span>
 
                           </td>
@@ -536,8 +657,20 @@ export function MarketIntelligence() {
 
                           </td>
 
-                          <td className="text-center align-middle font-bold text-[#465a4b] text-base">
-                            {row.arrivalDate || "—"}
+                          <td className="text-center align-middle py-4 px-5">
+                            {(() => {
+                              const updateInfo = formatLastUpdated(row.fetchedAt || lastUpdated);
+                              return (
+                                <div className="font-semibold text-[#465a4b] text-sm leading-snug">
+                                  <div>{updateInfo.date}</div>
+                                  {updateInfo.time && (
+                                    <div className="text-xs text-stone-500 font-normal mt-0.5">
+                                      ({updateInfo.time} IST)
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Net Realization */}
@@ -616,14 +749,14 @@ export function MarketIntelligence() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <h4 className="font-bold text-gray-900 text-base leading-tight">
-                            {row.market}
+                            {translateMarket(row.market, t)}
                           </h4>
                           <Badge variant="emerald" className="shrink-0 text-[11px]">
                             {row.trend}
                           </Badge>
                         </div>
                         <p className="text-xs text-gray-600 font-medium mt-1">
-                          <strong className="text-gray-900">{row.commodity}</strong> • {row.state} • {row.distance} km away
+                          <strong className="text-gray-900">{translateCrop(row.commodity, t)}</strong> • {translateState(row.state, t)} • {row.distance} km away
                         </p>
                       </div>
                     </div>
@@ -708,7 +841,7 @@ export function MarketIntelligence() {
               <CropImage crop="Tomato" size="card" className="rounded-xl shadow-xs shrink-0" />
               <div>
                 <span className="text-xs font-semibold text-gray-400 uppercase">
-                  Nashik APMC • Maharashtra
+                  {translateMarket("Nashik APMC", t)} • {translateState("Maharashtra", t)}
                 </span>
 
                 <h3 className="text-base sm:text-lg font-bold text-gray-900 mt-0.5">
@@ -875,7 +1008,7 @@ export function MarketIntelligence() {
                 </span>
 
                 <span className="font-bold text-gray-800">
-                  {refMandi.market}
+                  {translateMarket(refMandi.market, t)}
                 </span>
 
               </div>
@@ -971,7 +1104,7 @@ export function MarketIntelligence() {
 
 
             <h3 className="text-xl sm:text-2xl font-bold">
-              Nashik APMC Corridor
+              {translateMarket("Nashik APMC Corridor", t)}
             </h3>
 
 

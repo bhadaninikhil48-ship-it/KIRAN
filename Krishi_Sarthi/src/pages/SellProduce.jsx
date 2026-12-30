@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useContext } from "react";
+import { useState, useEffect, useRef, useContext, useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   CheckCircle2,
   Sparkles,
@@ -7,6 +8,7 @@ import {
   Calendar,
   ArrowRight,
   Trash2,
+  Pencil,
   AlertCircle,
   Plus,
   Package,
@@ -17,6 +19,8 @@ import {
   Star,
   ChevronDown,
   Check,
+  Send,
+  Calculator,
 } from "lucide-react";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
@@ -24,6 +28,8 @@ import { Badge } from "../components/ui/Badge";
 import { Input } from "../components/ui/Input";
 import { Select } from "../components/ui/Select";
 import { Modal } from "../components/ui/Modal";
+import { MspAlertModal } from "../components/MspAlertModal";
+import { checkMspThreshold } from "../utils/mspClient";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { LoadingState } from "../components/ui/LoadingState";
@@ -44,8 +50,17 @@ import { AuthContext } from "../context/AuthContext";
 import { useAddresses } from "../context/AddressContext";
 import { animateStagger } from "../utils/animations";
 import { api } from "../services/api";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+  translateStatus,
+  translateDistrict,
+  translateLocation,
+} from "../utils/translationHelpers";
 
 export function SellProduce() {
+  const { t } = useTranslation();
   const { user } = useContext(AuthContext) || {};
   const {
     addresses,
@@ -67,6 +82,24 @@ export function SellProduce() {
   const [isAddressDropdownOpen, setIsAddressDropdownOpen] = useState(false);
   const addressDropdownRef = useRef(null);
 
+  // Dynamic official grade options for multi-grade crops (Cotton, Paddy) vs standard produce
+  const availableGrades = useMemo(() => {
+    const c = (crop || "").toLowerCase().trim();
+    if (c === "cotton") {
+      return ["Medium Staple", "Long Staple"];
+    }
+    if (c === "paddy") {
+      return ["Common", "Grade A"];
+    }
+    return ["Grade A", "Grade B", "Grade C"];
+  }, [crop]);
+
+  useEffect(() => {
+    if (!availableGrades.includes(grade)) {
+      setGrade(availableGrades[0]);
+    }
+  }, [crop, availableGrades]);
+
   const [location, setLocation] = useState(() => {
     if (preservedSellForm?.location) return preservedSellForm.location;
     if (defaultAddress) {
@@ -83,6 +116,19 @@ export function SellProduce() {
       setSelectedLocationId((prev) => prev || defaultAddress.id);
     }
   }, [defaultAddress, location]);
+
+  // Edit Produce Modal State (Action #5)
+  const [editingProduce, setEditingProduce] = useState(null);
+  const [editPriceVal, setEditPriceVal] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // MSP Advisory Alert Modal State
+  const [mspAlertModal, setMspAlertModal] = useState({
+    isOpen: false,
+    mspData: null,
+    actionType: "default",
+    onProceed: null,
+  });
 
   // Click outside listener for dropdown
   useEffect(() => {
@@ -450,16 +496,16 @@ export function SellProduce() {
     }
   }, []);
 
-  // Fetch farmer's produce list
-  const fetchMyProduce = async () => {
+  // Fetch farmer's produce list (silent avoids unmounting lots grid on edit/create/delete)
+  const fetchMyProduce = async ({ silent = false } = {}) => {
     try {
-      setLoadingProduce(true);
+      if (!silent) setLoadingProduce(true);
       const data = await api.get("/api/produce/my");
       setMyProduce(data?.produce || []);
     } catch (err) {
       console.error("Failed to load my produce:", err);
     } finally {
-      setLoadingProduce(false);
+      if (!silent) setLoadingProduce(false);
     }
   };
 
@@ -471,74 +517,30 @@ export function SellProduce() {
       const reqData = await api.get(`/api/buyer/requirements/open${crop ? `?crop=${encodeURIComponent(crop)}` : ""}`);
       let requirements = reqData?.requirements || [];
 
-      // If backend returns empty for the selected crop, provide realistic verified institutional buyer requirements
-      if (requirements.length === 0 && crop) {
-        if (crop.toLowerCase() === "wheat") {
-          requirements = [
-            {
-              id: 301,
-              buyer_id: 3,
-              buyer_name: "ABC Foods & Agro Products Pvt. Ltd.",
-              crop_name: "Wheat",
-              quantity: 250,
-              unit: "quintal",
-              quality_grade: "Grade A",
-              max_price: 2500,
-              required_by: "2026-09-24",
-              location: "Bilaspur, Chhattisgarh",
-              status: "open",
-              created_at: new Date().toISOString(),
-            },
-            {
-              id: 302,
-              buyer_id: 2,
-              buyer_name: "ITC Choupal Procurement",
-              crop_name: "Wheat",
-              quantity: 1200,
-              unit: "quintal",
-              quality_grade: "Grade A",
-              max_price: 2480,
-              required_by: "2026-09-28",
-              location: "Bhopal, Madhya Pradesh",
-              status: "open",
-              created_at: new Date().toISOString(),
-            },
-          ];
-        } else {
-          // General verified institutional requirement for other crops
-          requirements = [
-            {
-              id: 303,
-              buyer_id: 3,
-              buyer_name: "ABC Foods & Agro Products Pvt. Ltd.",
-              crop_name: crop,
-              quantity: 200,
-              unit: "quintal",
-              quality_grade: "Grade A",
-              max_price: liveBenchmarkPrice || 2400,
-              required_by: "2026-09-26",
-              location: "Bilaspur, Chhattisgarh",
-              status: "open",
-              created_at: new Date().toISOString(),
-            },
-          ];
+      // Fetch benchmark market price for this crop
+      if (crop) {
+        try {
+          const priceData = await api.get("/api/market/prices");
+          if (priceData?.prices?.length > 0) {
+            const matchingPrices = priceData.prices.filter(
+              (p) => p.crop_name?.toLowerCase() === crop.toLowerCase()
+            );
+            if (matchingPrices.length > 0) {
+              setLiveBenchmarkPrice(Number(matchingPrices[0].modal_price));
+            } else {
+              setLiveBenchmarkPrice(null);
+            }
+          } else {
+            setLiveBenchmarkPrice(null);
+          }
+        } catch {
+          setLiveBenchmarkPrice(null);
         }
+      } else {
+        setLiveBenchmarkPrice(null);
       }
 
       setOpenRequirements(requirements);
-
-      // Fetch benchmark market price for this crop
-      const priceData = await api.get("/api/market/prices");
-      if (priceData?.prices?.length > 0) {
-        const matchingPrices = priceData.prices.filter(
-          (p) => p.crop_name.toLowerCase() === crop.toLowerCase()
-        );
-        if (matchingPrices.length > 0) {
-          setLiveBenchmarkPrice(Number(matchingPrices[0].modal_price));
-        } else {
-          setLiveBenchmarkPrice(null);
-        }
-      }
     } catch (err) {
       console.error("Failed to fetch market context:", err);
     } finally {
@@ -554,9 +556,66 @@ export function SellProduce() {
     fetchMarketContext();
   }, [crop]);
 
-  // Handle Produce Creation
-  const handleListProduce = async (e) => {
-    e.preventDefault();
+  const formatNeedByDate = (dateStr) => {
+    if (!dateStr) return "Prompt Dispatch";
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr.split("T")[0];
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    } catch {
+      return dateStr.split("T")[0];
+    }
+  };
+
+  const formatCardDistance = (b, fallbackTransit) => {
+    if (b.distance_text) {
+      return b.distance_text.includes("📍")
+        ? b.distance_text
+        : `📍 ${b.distance_text}`;
+    }
+    if (b.distance_km != null && !isNaN(b.distance_km)) {
+      return `📍 ~${Math.round(b.distance_km)} km away`;
+    }
+    return fallbackTransit || "📍 Distance unavailable";
+  };
+
+  const sortedRequirements = useMemo(() => {
+    return [...openRequirements]
+      .map((req) => {
+        const requiredVolume = Number(req.quantity || 0);
+        const offerPrice = Number(req.max_price || 0);
+        const grossValue = Math.round(requiredVolume * offerPrice);
+        const distanceKm =
+          req.distance_km != null && !isNaN(req.distance_km) ? Number(req.distance_km) : null;
+        const logisticsCost = distanceKm != null ? Math.round(distanceKm * 30) : 0;
+        const netRealization = grossValue - logisticsCost;
+
+        return {
+          ...req,
+          grossValue,
+          logisticsCost,
+          netRealization,
+        };
+      })
+      .sort((a, b) => {
+        if (b.netRealization !== a.netRealization) {
+          return b.netRealization - a.netRealization;
+        }
+        // Tie-breaker 1: Shorter distance
+        const distA = a.distance_km != null && !isNaN(a.distance_km) ? Number(a.distance_km) : Infinity;
+        const distB = b.distance_km != null && !isNaN(b.distance_km) ? Number(b.distance_km) : Infinity;
+        if (distA !== distB) {
+          return distA - distB;
+        }
+        // Tie-breaker 2: Higher verified rating if exists
+        const ratingA = Number(a.rating || a.buyer_rating || 0);
+        const ratingB = Number(b.rating || b.buyer_rating || 0);
+        return ratingB - ratingA;
+      });
+  }, [openRequirements]);
+
+  // --- Action #4: Handle Produce Creation with MSP Protection ---
+  const executeListProduce = async (confirmBelowMsp = false) => {
     setListingSuccess("");
     setListingError("");
     setListingProduce(true);
@@ -566,15 +625,18 @@ export function SellProduce() {
         crop_name: crop,
         quantity: Number(quantity),
         unit: unit,
+        expected_price: Number(expectedPrice),
         quality_grade: grade,
         expected_harvest_date: deliveryDate,
         available_from: deliveryDate,
         location: location.trim() || farmerProfileLocation,
+        confirm_below_msp: confirmBelowMsp,
       };
 
       const res = await api.post("/api/produce", payload);
-      setListingSuccess(res.message || "Produce successfully listed on KIRAN marketplace!");
-      await fetchMyProduce();
+      setListingSuccess(res.message || t("produce.listing_success_msg", "Produce successfully listed on KIRAN marketplace!"));
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
+      await fetchMyProduce({ silent: true });
       setShowSellForm(false);
       preserveSellFormData(null);
 
@@ -587,20 +649,116 @@ export function SellProduce() {
       setLocation("");
       setDeliveryDate("");
     } catch (err) {
-      setListingError(err.message || "Failed to list produce");
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "create_listing",
+          onProceed: () => executeListProduce(true),
+        });
+      } else {
+        setListingError(err.message || t("produce.failed_list_produce", "Failed to list produce"));
+      }
     } finally {
       setListingProduce(false);
     }
   };
 
+  const handleListProduce = async (e) => {
+    if (e) e.preventDefault();
+
+    // Pre-action MSP Check for New Listing (Action #4)
+    const check = await checkMspThreshold({
+      crop,
+      price: Number(expectedPrice),
+      unit: "quintal", // Target Quoted Rate is in ₹/quintal
+      grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "create_listing",
+        onProceed: () => executeListProduce(true),
+      });
+      return;
+    }
+
+    await executeListProduce(false);
+  };
+
+  // --- Action #5: Edit Listing Price with MSP Protection ---
+  const handleOpenEditProduce = (item) => {
+    setEditingProduce(item);
+    setEditPriceVal(item.expected_price || "");
+  };
+
+  const executeUpdateProduce = async (produceId, newPrice, confirmBelowMsp = false) => {
+    setSavingEdit(true);
+    try {
+      await api.put(`/api/produce/${produceId}`, {
+        expected_price: newPrice,
+        confirm_below_msp: confirmBelowMsp,
+      });
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
+      setEditingProduce(null);
+      await fetchMyProduce({ silent: true });
+    } catch (err) {
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "edit_listing",
+          onProceed: () => executeUpdateProduce(produceId, newPrice, true),
+        });
+      } else {
+        alert(err.message || "Failed to update listing price");
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSaveEditPrice = async (e) => {
+    if (e) e.preventDefault();
+    if (!editingProduce) return;
+
+    const numNewPrice = Number(editPriceVal);
+
+    // Pre-action MSP Check for Listing Price Edit (Action #5)
+    const check = await checkMspThreshold({
+      crop: editingProduce.crop_name,
+      price: numNewPrice,
+      unit: "quintal",
+      grade: editingProduce.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "edit_listing",
+        onProceed: () => executeUpdateProduce(editingProduce.id, numNewPrice, true),
+      });
+      return;
+    }
+
+    await executeUpdateProduce(editingProduce.id, numNewPrice, false);
+  };
+
   // Handle Delete Produce
   const handleDeleteProduce = async (produceId) => {
-    if (!window.confirm("Are you sure you want to remove this produce listing?")) return;
+    if (!window.confirm(t("produce.confirm_delete", "Are you sure you want to remove this produce listing?"))) return;
     try {
       await api.delete(`/api/produce/${produceId}`);
       fetchMyProduce();
     } catch (err) {
-      alert("Failed to delete produce: " + err.message);
+      alert(t("produce.failed_delete", "Failed to delete produce: ") + err.message);
     }
   };
 
@@ -609,7 +767,7 @@ export function SellProduce() {
     setSelectedReq(req);
     setOfferPrice(req.max_price || liveBenchmarkPrice || expectedPrice);
     setOfferQty(req.quantity);
-    setOfferMsg(`I can supply ${grade} fresh ${req.crop_name} from ${location || farmerProfileLocation}.`);
+    setOfferMsg(`I can supply ${grade} fresh ${translateCrop(req.crop_name, t)} from ${location || farmerProfileLocation}.`);
     setOfferError("");
   };
 
@@ -623,9 +781,8 @@ export function SellProduce() {
     setSelectedOfferForDetails(req);
   };
 
-  // Submit Offer to Buyer Requirement
-  const handleSendOfferSubmit = async (e) => {
-    e.preventDefault();
+  // Submit Offer to Buyer Requirement with MSP Protection
+  const executeSendOfferSubmit = async (confirmBelowMsp = false) => {
     if (!selectedReq) return;
 
     setSubmittingOffer(true);
@@ -637,6 +794,7 @@ export function SellProduce() {
         offer_price: Number(offerPrice),
         quantity: Number(offerQty),
         message: offerMsg,
+        confirm_below_msp: confirmBelowMsp,
       };
 
       const res = await api.post("/api/offers", payload);
@@ -649,13 +807,50 @@ export function SellProduce() {
         price: offerPrice,
         total: Number(offerPrice) * (selectedReq.unit === "quintal" ? Number(offerQty) : Number(offerQty) / 100),
       });
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
       setSelectedReq(null);
       setOfferSuccessModal(true);
     } catch (err) {
-      setOfferError(err.message || "Failed to submit offer to buyer");
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "default",
+          onProceed: () => executeSendOfferSubmit(true),
+        });
+      } else {
+        setOfferError(err.message || "Failed to submit offer to buyer");
+      }
     } finally {
       setSubmittingOffer(false);
     }
+  };
+
+  const handleSendOfferSubmit = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedReq) return;
+
+    // Check MSP before submitting offer to requirement
+    const check = await checkMspThreshold({
+      crop: selectedReq.crop_name,
+      price: Number(offerPrice),
+      unit: selectedReq.unit || "quintal",
+      grade: selectedReq.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "default",
+        onProceed: () => executeSendOfferSubmit(true),
+      });
+      return;
+    }
+
+    await executeSendOfferSubmit(false);
   };
 
   const estimatedTotalValue = Math.round(
@@ -669,10 +864,10 @@ export function SellProduce() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              {showSellForm ? "Sell New Crop" : "List & Sell Your Produce"}
+              {showSellForm ? t("produce.sell_new_crop", "Sell New Crop") : t("produce.title", "List & Sell Your Produce")}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-gray-500">
-              List your harvest to match with open institutional buyer procurement requirements.
+              {t("produce.subtitle", "List your harvest to match with open institutional buyer procurement requirements.")}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -683,17 +878,21 @@ export function SellProduce() {
                 size="sm"
                 onClick={() => setShowSellForm(false)}
               >
-                Back to Listings
+                {t("produce.back_to_listings", "Back to Listings")}
               </Button>
             )}
 
             {liveBenchmarkPrice ? (
               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Live {crop} Benchmark: ₹{liveBenchmarkPrice.toLocaleString()}/q
+                {t("produce.live_benchmark", {
+                  crop: translateCrop(crop, t),
+                  price: liveBenchmarkPrice.toLocaleString(),
+                  defaultValue: `Live ${translateCrop(crop, t)} Benchmark: ₹${liveBenchmarkPrice.toLocaleString()}/q`,
+                })}
               </span>
             ) : (
               <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                Mandi Benchmark Available
+                {t("produce.mandi_benchmark_available", "Live Mandi Benchmark")}
               </span>
             )}
           </div>
@@ -720,14 +919,14 @@ export function SellProduce() {
             <div>
               <div className="flex items-center gap-2.5">
                 <h2 className="text-lg font-bold text-gray-900">
-                  My Active Produce Listings
+                  {t("produce.active_listings_heading", "List New Harvest Lot")}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  {myProduce.length} {myProduce.length === 1 ? "Lot" : "Lots"}
+                  {t("produce.lots_count", { count: myProduce.length, defaultValue: `${myProduce.length} Lots` })}
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-1">
-                Click any lot to view complete specs, agreement, live delivery tracking & payment lifecycle.
+                {t("produce.lots_subtitle", "Click any lot to view complete specs, agreement, live delivery tracking & payment lifecycle.")}
               </p>
             </div>
 
@@ -741,16 +940,16 @@ export function SellProduce() {
                 setShowSellForm(true);
               }}
             >
-              Sell New Crop
+              {t("produce.sell_new_crop", "Sell New Crop")}
             </Button>
           </div>
 
           {loadingProduce ? (
-            <LoadingState message="Loading your produce listings..." />
+            <LoadingState message={t("produce.loading_listings", "Loading your produce listings...")} />
           ) : myProduce.length === 0 ? (
             <EmptyState
-              title="No Produce Listed Yet"
-              description="Click 'Sell New Crop' to publish your first agricultural lot on KIRAN."
+              title={t("produce.no_produce_title", "No Produce Listed Yet")}
+              description={t("produce.no_produce_desc", "Click 'Sell New Crop' to publish your first agricultural lot on KIRAN.")}
               icon={Package}
             />
           ) : (
@@ -777,19 +976,22 @@ export function SellProduce() {
                             size="lot"
                             className="rounded-2xl shadow-xs shrink-0"
                           />
-                          <div className="space-y-1 min-w-0">
+                            <div className="space-y-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="text-xl font-bold text-gray-900 group-hover:text-emerald-700 transition-colors">
-                                {item.crop_name}
+                                {translateCrop(item.crop_name, t)}
                               </h3>
                               {item.quality_grade && (
                                 <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
-                                  {item.quality_grade}
+                                  {translateGrade(item.quality_grade, t)}
                                 </span>
                               )}
                             </div>
                             <p className="text-xs text-gray-400">
-                              Lot #{item.id ? String(item.id).padStart(4, "0") : "0001"} • KIRAN Exchange
+                              {t("produce.lot_prefix", {
+                                id: item.id ? String(item.id).padStart(4, "0") : "0001",
+                                defaultValue: `Lot #${item.id ? String(item.id).padStart(4, "0") : "0001"} • KIRAN Exchange`,
+                              })}
                             </p>
                           </div>
                         </div>
@@ -797,14 +999,28 @@ export function SellProduce() {
                         <div className="flex items-center gap-1.5 shrink-0">
                           {isCompleted ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <CheckCircle2 size={12} className="text-emerald-600" /> Sold & Settled
+                              <CheckCircle2 size={12} className="text-emerald-600" /> {t("produce.sold_and_settled", "Sold & Settled")}
                             </span>
                           ) : isInDelivery ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200 animate-pulse">
-                              <Truck size={12} className="text-blue-600" /> In Delivery
+                              <Truck size={12} className="text-blue-600" /> {t("produce.in_delivery", "In Delivery")}
                             </span>
                           ) : (
                             <StatusBadge status={item.status} />
+                          )}
+
+                          {!isCompleted && !isInDelivery && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenEditProduce(item);
+                              }}
+                              title={t("produce.edit_price", "Edit Price")}
+                              className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer ml-1"
+                            >
+                              <Pencil size={16} />
+                            </button>
                           )}
 
                           <button
@@ -813,7 +1029,7 @@ export function SellProduce() {
                               e.stopPropagation();
                               handleDeleteProduce(item.id);
                             }}
-                            title="Delete Listing"
+                            title={t("produce.delete_listing", "Delete Listing")}
                             className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer ml-1"
                           >
                             <Trash2 size={16} />
@@ -826,9 +1042,11 @@ export function SellProduce() {
                         <div className="flex items-center gap-2">
                           <Package size={14} className="text-emerald-600 shrink-0" />
                           <div>
-                            <span className="text-gray-400 block text-[10px] uppercase font-medium">Quantity</span>
+                            <span className="text-gray-400 block text-[10px] uppercase font-medium">
+                              {t("produce.quantity_label", "Quantity")}
+                            </span>
                             <span className="font-bold text-gray-900 text-xs sm:text-sm">
-                              {item.quantity} {item.unit}
+                              {item.quantity} {translateUnit(item.unit, t)}
                             </span>
                           </div>
                         </div>
@@ -836,9 +1054,11 @@ export function SellProduce() {
                         <div className="flex items-center gap-2">
                           <MapPin size={14} className="text-emerald-600 shrink-0" />
                           <div className="truncate">
-                            <span className="text-gray-400 block text-[10px] uppercase font-medium">Location</span>
+                            <span className="text-gray-400 block text-[10px] uppercase font-medium">
+                              {t("produce.location_label", "Location")}
+                            </span>
                             <span className="font-semibold text-gray-800 truncate block">
-                              {item.location || "Farmgate, MP"}
+                              {translateLocation(item.location, t) || "Farmgate, MP"}
                             </span>
                           </div>
                         </div>
@@ -846,14 +1066,20 @@ export function SellProduce() {
                         <div className="flex items-center gap-2 pt-1 border-t border-gray-200/60 col-span-2 sm:col-span-1">
                           <Calendar size={13} className="text-gray-400 shrink-0" />
                           <span className="text-gray-600 truncate">
-                            Ready: <span className="font-medium text-gray-900">{item.available_from ? item.available_from.split("T")[0] : "Ready Now"}</span>
+                            {t("produce.ready_label", "Ready:")}{" "}
+                            <span className="font-medium text-gray-900">
+                              {item.available_from ? item.available_from.split("T")[0] : t("produce.ready_now", "Ready Now")}
+                            </span>
                           </span>
                         </div>
 
                         <div className="flex items-center gap-2 pt-1 border-t border-gray-200/60 col-span-2 sm:col-span-1">
                           <Clock size={13} className="text-gray-400 shrink-0" />
                           <span className="text-gray-600 truncate">
-                            Listed: <span className="font-medium text-gray-900">{item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "Today"}</span>
+                            {t("produce.listed_label", "Listed:")}{" "}
+                            <span className="font-medium text-gray-900">
+                              {item.created_at ? new Date(item.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : t("produce.today", "Today")}
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -864,11 +1090,12 @@ export function SellProduce() {
                           <div className="flex items-center gap-1.5 font-semibold text-gray-800 truncate">
                             <span className={`w-2 h-2 rounded-full shrink-0 ${isCompleted ? "bg-emerald-600" : "bg-emerald-500 animate-pulse"}`} />
                             <span className="truncate">
-                              Stage {stageNum} of 7: <span className="text-emerald-700 font-bold">{stageObj.label}</span>
+                              {t("produce.stage_x_of_y", { current: stageNum, total: 7, defaultValue: `Stage ${stageNum} of 7:` })}{" "}
+                              <span className="text-emerald-700 font-bold">{t(`modals.${stageObj.key}`, stageObj.defaultLabel)}</span>
                             </span>
                           </div>
                           <span className="text-[11px] text-gray-400 font-medium shrink-0 ml-1">
-                            {isCompleted ? "100% Done" : `${Math.round((stageNum / 7) * 100)}%`}
+                            {isCompleted ? t("produce.completed_pct", "100% Done") : `${Math.round((stageNum / 7) * 100)}%`}
                           </span>
                         </div>
 
@@ -894,10 +1121,14 @@ export function SellProduce() {
                     <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs font-semibold text-emerald-700 group-hover:text-emerald-800">
                       <span className="flex items-center gap-1.5">
                         <StageIcon size={14} className="text-emerald-600" />
-                        {isInDelivery ? "Live In-Transit Tracking" : isCompleted ? "Settlement Receipt & Milestones" : "Lifecycle Tracking"}
+                        {isInDelivery
+                          ? t("produce.live_transit_tracking", "Live In-Transit Tracking")
+                          : isCompleted
+                          ? t("produce.settlement_milestones", "Settlement Receipt & Milestones")
+                          : t("produce.lifecycle_tracking", "Lifecycle Tracking")}
                       </span>
                       <div className="flex items-center gap-0.5 group-hover:translate-x-1 transition-transform">
-                        <span>View Details</span>
+                        <span>{t("produce.view_details", "View Details")}</span>
                         <ChevronRight size={14} />
                       </div>
                     </div>
@@ -913,37 +1144,46 @@ export function SellProduce() {
           <div className="lg:col-span-7 space-y-6">
             <Card className="stagger-block border-gray-200/90">
               <CardHeader
-                title="Produce & Lot Specification"
-                subtitle="Specify harvest specifications to publish your lot on the KIRAN exchange."
+                title={t("produce.specification_title", "Produce & Lot Specification")}
+                subtitle={t("produce.specification_subtitle", "Specify harvest specifications to publish your lot on the KIRAN exchange.")}
               />
 
               <form onSubmit={handleListProduce} className="space-y-5">
                 {/* 1. Crop & Quality */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Select
-                    label="Crop Name"
+                    label={t("produce.crop_name_label", "Crop Name")}
                     value={crop}
                     onChange={(e) => setCrop(e.target.value)}
                     required
                   >
-                    <option value="">Select crop</option>
+                    <option value="">{t("produce.select_crop_placeholder", "Select crop")}</option>
 
-                    {cropOptions.map((cropItem) => (
-                      <option key={cropItem.value} value={cropItem.value}>
-                        {cropItem.label}
-                      </option>
-                    ))}
+                    {cropOptions.map((cropItem) => {
+                      const localizedName = translateCrop(cropItem.value, t);
+                      const displayLabel =
+                        localizedName && localizedName !== cropItem.value
+                          ? `${localizedName} (${cropItem.value})`
+                          : cropItem.value;
+                      return (
+                        <option key={cropItem.value} value={cropItem.value}>
+                          {displayLabel}
+                        </option>
+                      );
+                    })}
                   </Select>
 
                   <Select
-                    label="Quality / Grade"
+                    label={t("produce.quality_grade_label", "Quality / Grade")}
                     value={grade}
                     onChange={(e) => setGrade(e.target.value)}
                     required
                   >
-                    <option value="Grade A">Grade A</option>
-                    <option value="Grade B">Grade B</option>
-                    <option value="Grade C">Grade C</option>
+                    {availableGrades.map((g) => (
+                      <option key={g} value={g}>
+                        {translateGrade(g, t) || g}
+                      </option>
+                    ))}
                   </Select>
                 </div>
 
@@ -957,13 +1197,13 @@ export function SellProduce() {
                     />
                     <div>
                       <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider block">
-                        Visual Crop Confirmation
+                        {t("produce.visual_crop_confirmation", "Visual Crop Confirmation")}
                       </span>
                       <h4 className="text-xl sm:text-2xl font-bold text-gray-900 mt-0.5">
-                        {cropOptions.find((c) => c.value === crop)?.label || crop}
+                        {translateCrop(crop, t)} ({crop})
                       </h4>
                       <p className="text-xs text-gray-600 mt-1">
-                        Natural agricultural produce photograph confirmed for your lot listing
+                        {t("produce.visual_crop_confirmed_desc", "Natural agricultural produce photograph confirmed for your lot listing")}
                       </p>
                     </div>
                   </div>
@@ -973,7 +1213,7 @@ export function SellProduce() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-gray-700">
-                      Quantity <span className="text-red-500">*</span>
+                      {t("produce.quantity_label", "Quantity")} <span className="text-red-500">*</span>
                     </label>
 
                     <div className="flex w-full overflow-hidden rounded-lg border border-gray-300 bg-white">
@@ -991,22 +1231,22 @@ export function SellProduce() {
                       <select
                         value={unit}
                         onChange={(e) => setUnit(e.target.value)}
-                        className="w-20 shrink-0 border-l border-gray-200 bg-white px-1 py-2.5 text-sm outline-none"
+                        className="w-24 shrink-0 border-l border-gray-200 bg-white px-2 py-2.5 text-sm outline-none"
                       >
-                        <option value="kg">kg</option>
-                        <option value="quintal">quintal</option>
+                        <option value="kg">{translateUnit("kg", t)}</option>
+                        <option value="quintal">{translateUnit("quintal", t)}</option>
                       </select>
                     </div>
                   </div>
 
                   <Input
-                    label="Target Quoted Rate (₹ / quintal)"
+                    label={t("produce.target_rate_label", "Target Quoted Rate (₹ / quintal)")}
                     placeholder="5000"
                     type="number"
                     min="100"
                     value={expectedPrice}
                     onChange={(e) => setExpectedPrice(Number(e.target.value))}
-                    suffix="₹/q"
+                    suffix={t("produce.rate_suffix", "₹/q")}
                     required
                   />
                 </div>
@@ -1017,7 +1257,7 @@ export function SellProduce() {
                   <div className="relative" ref={addressDropdownRef}>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-sm font-medium text-gray-700">
-                        Farmgate Location / Cluster <span className="text-red-500">*</span>
+                        {t("produce.farmgate_location_label", "Farmgate Location / Cluster")} <span className="text-red-500">*</span>
                       </label>
                       {addresses.length > 0 && (
                         <button
@@ -1025,7 +1265,7 @@ export function SellProduce() {
                           onClick={() => openAddressManager({ flowContext: "sell-new-crop" })}
                           className="text-xs text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
                         >
-                          Manage
+                          {t("produce.manage_addresses", "Manage")}
                         </button>
                       )}
                     </div>
@@ -1045,11 +1285,11 @@ export function SellProduce() {
                         <div className="min-w-0">
                           {location ? (
                             <span className="text-sm font-semibold text-gray-900 block truncate">
-                              {location}
+                              {translateLocation(location, t)}
                             </span>
                           ) : (
                             <span className="text-sm text-gray-400 block truncate">
-                              Select Farmgate Address
+                              {t("produce.select_farmgate_placeholder", "Select Farmgate Address")}
                             </span>
                           )}
                         </div>
@@ -1068,7 +1308,7 @@ export function SellProduce() {
                         <div className="p-2 max-h-60 overflow-y-auto space-y-1">
                           {addresses.length === 0 ? (
                             <div className="p-3 text-center text-xs text-gray-500">
-                              No saved farmgate addresses
+                              {t("produce.no_saved_addresses", "No saved farmgate addresses")}
                             </div>
                           ) : (
                             addresses.map((addr) => {
@@ -1102,11 +1342,11 @@ export function SellProduce() {
                                       </span>
                                       {Boolean(addr.is_default) && (
                                         <span className="text-[9px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-bold">
-                                          Default
+                                          {t("produce.default_badge", "Default")}
                                         </span>
                                       )}
                                     </div>
-                                    <p className="text-gray-500 truncate mt-0.5">{formatted}</p>
+                                    <p className="text-gray-500 truncate mt-0.5">{translateLocation(formatted, t)}</p>
                                   </div>
 
                                   {isSelected && (
@@ -1126,7 +1366,7 @@ export function SellProduce() {
                             className="w-full py-2 px-3 rounded-xl bg-white hover:bg-emerald-50 border border-dashed border-emerald-300 text-xs font-bold text-emerald-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                           >
                             <Plus size={15} />
-                            <span>+ Add New Address</span>
+                            <span>{t("produce.add_new_address", "+ Add New Address")}</span>
                           </button>
                         </div>
                       </div>
@@ -1134,7 +1374,7 @@ export function SellProduce() {
                   </div>
 
                   <Input
-                    label="Available / Ready Harvest Date"
+                    label={t("produce.ready_harvest_date_label", "Available / Ready Harvest Date")}
                     type="date"
                     value={deliveryDate}
                     onChange={(e) => setDeliveryDate(e.target.value)}
@@ -1151,7 +1391,7 @@ export function SellProduce() {
                   className="w-full font-semibold shadow-xs"
                   icon={Plus}
                 >
-                  List Produce on KIRAN
+                  {t("produce.list_produce_submit", "List Produce on KIRAN")}
                 </Button>
               </form>
             </Card>
@@ -1159,65 +1399,108 @@ export function SellProduce() {
           </div>
 
           {/* Right Column: Real-time Lot Valuation & Open Buyer Requirements (5 cols on lg) */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-20">
             {/* Real-time Lot Valuation Card */}
             <Card className="stagger-block bg-gradient-to-br from-emerald-50/60 to-white border-emerald-200">
               <div className="flex items-center justify-between pb-3 border-b border-emerald-100">
-                <div className="flex items-center gap-3">
-                  <CropImage crop={crop} size="card" className="rounded-xl shadow-xs shrink-0" />
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                    <Sparkles size={16} />
+                  </div>
                   <div>
-                    <div className="flex items-center gap-1.5">
-                      <div className="h-5 w-5 rounded bg-emerald-600 text-white flex items-center justify-center">
-                        <Sparkles size={12} />
-                      </div>
-                      <span className="font-bold text-sm text-gray-900">
-                        Live Lot Valuation
-                      </span>
-                    </div>
+                    <h3 className="font-bold text-sm sm:text-base text-gray-900 leading-tight">
+                      {t("produce.live_lot_valuation", "Live Lot Valuation")}
+                    </h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {crop ? (cropOptions.find((c) => c.value === crop)?.label || crop) : "Harvest Lot"}
+                      {crop ? translateCrop(crop, t) : t("produce.valuation_overview", "Harvest Lot Overview")}
                     </p>
                   </div>
                 </div>
-                <Badge variant="emerald">Auto Calculating</Badge>
+                <Badge variant={crop ? "emerald" : "gray"}>
+                  {crop
+                    ? t("produce.auto_calculating", "Auto Calculating")
+                    : t("produce.awaiting_crop", "Awaiting Crop")}
+                </Badge>
               </div>
 
-              <div className="py-4 space-y-3">
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-gray-500">Produce Lot:</span>
-                  <span className="font-bold text-gray-900">
-                    {crop || "Unspecified Crop"} • {quantity || 0} {unit} ({grade})
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-gray-500">Origin / Location:</span>
-                  <span className="font-medium text-gray-700">
-                    {originLocation}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-gray-500">Target Rate:</span>
-                  <span className="font-semibold text-gray-800">
-                    ₹{expectedPrice.toLocaleString()} / quintal
-                  </span>
-                </div>
-
-                <div className="pt-3 border-t border-emerald-100 flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between">
-                    <div>
-                      <span className="text-xs font-semibold text-gray-700 block">
-                        Estimated Gross Realization (Before Charges)
-                      </span>
-                      <span className="text-2xl sm:text-3xl font-extrabold text-emerald-700">
-                        ₹{estimatedTotalValue.toLocaleString()}
-                      </span>
-                    </div>
+              {!crop ? (
+                /* Neutral Empty State: No crop selected (Issue 1) */
+                <div className="py-7 px-4 text-center flex flex-col items-center justify-center">
+                  <div className="h-12 w-12 rounded-2xl bg-gray-100 border border-gray-200/80 flex items-center justify-center text-gray-400 mb-3 shadow-2xs">
+                    <Calculator size={22} className="text-gray-400" />
                   </div>
-                  <p className="text-[11px] text-gray-500 leading-tight">
-                    Excludes delivery, storage and other applicable charges.
+                  <h4 className="text-sm sm:text-base font-semibold text-gray-800">
+                    {t("produce.select_crop_valuation_title", "Select a crop to view lot valuation")}
+                  </h4>
+                  <p className="text-xs text-gray-500 max-w-xs mt-1.5 leading-relaxed">
+                    {t(
+                      "produce.select_crop_valuation_desc",
+                      "Choose a crop in Produce & Lot Specification to calculate valuation, benchmark mandi rate, and view matching buyers."
+                    )}
                   </p>
+                  {originLocation && (
+                    <div className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-[11px] font-medium">
+                      <MapPin size={12} className="text-emerald-600" />
+                      <span>{t("produce.origin_location_label", "Origin")}: {translateLocation(originLocation, t)}</span>
+                    </div>
+                  )}
                 </div>
-              </div>
+              ) : (
+                /* Active State: Crop is selected */
+                <div className="py-4 space-y-3">
+                  <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white/80 border border-emerald-100 shadow-2xs">
+                    <CropImage crop={crop} size="sm" className="rounded-lg shadow-xs shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
+                        {t("produce.selected_crop", "Selected Crop")}
+                      </span>
+                      <h4 className="font-bold text-sm text-gray-900 truncate">
+                        {translateCrop(crop, t)} ({crop})
+                      </h4>
+                    </div>
+                    <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {translateGrade(grade, t) || grade}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs sm:text-sm">
+                    <span className="text-gray-500">{t("produce.valuation_produce_lot", "Produce Lot:")}</span>
+                    <span className="font-bold text-gray-900">
+                      {quantity || 0} {translateUnit(unit, t)} ({translateGrade(grade, t)})
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs sm:text-sm">
+                    <span className="text-gray-500">{t("produce.valuation_origin_location", "Origin / Location:")}</span>
+                    <span className="font-medium text-gray-700">
+                      {translateLocation(originLocation, t)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs sm:text-sm">
+                    <span className="text-gray-500">{t("produce.valuation_target_rate", "Target Rate:")}</span>
+                    <span className="font-semibold text-gray-800">
+                      ₹{expectedPrice ? Number(expectedPrice).toLocaleString() : 0} {t("produce.per_quintal", "/ quintal")}
+                    </span>
+                  </div>
+
+                  <div className="pt-3 border-t border-emerald-100 flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <span className="text-xs font-semibold text-gray-700 block">
+                          {t("produce.valuation_estimated_gross", "Estimated Gross Realization (Before Charges)")}
+                        </span>
+                        <span className="text-2xl sm:text-3xl font-extrabold text-emerald-700">
+                          ₹{estimatedTotalValue.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-gray-500 leading-tight">
+                      {t("produce.valuation_disclaimer", "Excludes delivery, storage and other applicable charges.")}
+                    </p>
+                  </div>
+                </div>
+              )}
             </Card>
 
             {/* Available Buyer Requirements for Selected Crop */}
@@ -1225,34 +1508,44 @@ export function SellProduce() {
               <div className="flex items-center justify-between pb-3 mb-4 border-b border-gray-100">
                 <div>
                   <h3 className="text-base font-bold text-gray-900">
-                    Available Buyers{crop ? ` (${crop})` : ""}
+                    {t("produce.available_buyers", "Available Buyers")}{crop ? ` (${translateCrop(crop, t)})` : ""}
                   </h3>
                   <p className="text-xs text-gray-500 mt-1">
-                    Buyer requirements matching the crop you selected
+                    {t("produce.available_buyers_subtitle", "Buyer requirements matching the crop you selected")}
                   </p>
                 </div>
                 <Badge variant="emerald">
-                  {crop ? `${openRequirements.length} Active` : "Select Crop"}
+                  {crop
+                    ? t("produce.active_count", { count: openRequirements.length, defaultValue: `${openRequirements.length} Active` })
+                    : t("produce.select_crop_badge", "Select Crop")}
                 </Badge>
               </div>
 
               {!crop ? (
                 <EmptyState
-                  title="Select a Crop"
-                  description="Choose a crop above to see active buyer requirements for that crop."
+                  title={t("produce.buyers_select_crop_title", "Select a Crop")}
+                  description={t("produce.buyers_select_crop_desc", "Choose a crop above to see active buyer requirements for that crop.")}
                   icon={Package}
                 />
               ) : loadingReqs ? (
-                <LoadingState message={`Finding buyers for ${crop}...`} />
+                <LoadingState
+                  message={t("produce.finding_buyers", {
+                    crop: translateCrop(crop, t),
+                    defaultValue: `Finding buyers for ${translateCrop(crop, t)}...`
+                  })}
+                />
               ) : openRequirements.length === 0 ? (
                 <EmptyState
-                  title={`No Active Buyers for ${crop}`}
-                  description="No open buyer requirement is currently available for this crop."
+                  title={t("produce.no_buyers_title", {
+                    crop: translateCrop(crop, t),
+                    defaultValue: `No Active Buyers for ${translateCrop(crop, t)}`
+                  })}
+                  description={t("produce.no_buyers_desc", "No open buyer requirement is currently available for this crop.")}
                   icon={Package}
                 />
               ) : (
-                <div className="space-y-3.5">
-                  {openRequirements.map((req) => {
+                <div className="space-y-3.5 max-h-[calc(100vh-25rem)] min-h-[260px] overflow-y-auto overscroll-contain pr-1.5 focus:outline-none">
+                  {sortedRequirements.map((req) => {
                     const buyerProfile = resolveBuyerProfile(req);
                     const buyerLocation = req.location || buyerProfile.location || "Bilaspur";
                     const transit = calculateTransitDistance(originLocation, buyerLocation);
@@ -1260,11 +1553,11 @@ export function SellProduce() {
                     return (
                       <div
                         key={req.id}
-                        className="p-4 rounded-2xl border border-gray-200 bg-white hover:border-emerald-400 hover:shadow-xs transition-all space-y-3"
+                        className="p-4 rounded-2xl border border-gray-200 bg-white hover:border-emerald-400 hover:shadow-xs transition-all space-y-3.5"
                       >
-                        {/* Top: Clickable Buyer Identity (4C) + Clickable Offered Rate (4B) */}
+                        {/* 1. Top: Clickable Buyer Identity (Left) & Clickable Offered Rate (Right) */}
                         <div className="flex items-start justify-between gap-3">
-                          {/* 4C: Click Buyer Photo or Name -> opens Buyer Profile / Buyer Details Modal */}
+                          {/* Click Buyer Photo or Name -> opens Buyer Profile */}
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1282,12 +1575,6 @@ export function SellProduce() {
                                 ring
                                 className="ring-emerald-500/20 group-hover/buyer:ring-emerald-500 transition-all shadow-2xs"
                               />
-                              <span
-                                className="absolute -bottom-1 -right-1 bg-emerald-600 text-white p-0.5 rounded-full ring-2 ring-white"
-                                title="Verified Buyer"
-                              >
-                                <CheckCircle2 size={10} />
-                              </span>
                             </div>
 
                             <div className="min-w-0 space-y-0.5">
@@ -1296,16 +1583,18 @@ export function SellProduce() {
                               </h4>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                  ✓ Verified Buyer
+                                  ✓ {t("roles.verified_buyer", "Verified Buyer")}
                                 </span>
-                                <span className="text-[11px] text-amber-600 font-bold flex items-center gap-0.5">
-                                  ★ {buyerProfile.rating}
-                                </span>
+                                {buyerProfile.rating && (
+                                  <span className="text-[11px] text-amber-600 font-bold flex items-center gap-0.5">
+                                    ★ {buyerProfile.rating}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
 
-                          {/* 4B: Click Offered Rate -> opens Offer Details Modal */}
+                          {/* Click Offered Rate -> opens Offer Details Modal */}
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1315,66 +1604,110 @@ export function SellProduce() {
                             title="Click to view Offer Details & Transit breakdown"
                           >
                             <span className="text-[10px] uppercase font-bold text-emerald-800 block">
-                              Offer:
+                              {t("produce.buyer_offer_prefix", "OFFER:")}
                             </span>
                             <span className="text-base sm:text-lg font-extrabold text-emerald-700 group-hover/offer:text-emerald-800 block leading-tight">
-                              ₹{req.max_price ? Number(req.max_price).toLocaleString() : "2,500"}
+                              ₹{req.max_price ? Number(req.max_price).toLocaleString("en-IN") : "2,500"}
                             </span>
                             <span className="text-[10px] font-medium text-emerald-900 block">
-                              / {req.unit || "quintal"} ↗
+                              /{req.unit === "quintal" || !req.unit ? "q" : translateUnit(req.unit, t)}
                             </span>
                           </div>
                         </div>
 
-                        {/* Specs Matrix: Location, Need by, Required Qty, Grade */}
+                        {/* 2. Specs Matrix: Location, Need by, Required Qty, Grade */}
                         <div className="bg-gray-50/80 rounded-xl p-2.5 grid grid-cols-2 gap-2 text-xs border border-gray-100">
                           <div className="flex items-center gap-1.5 truncate">
                             <MapPin size={13} className="text-emerald-600 shrink-0" />
                             <span className="text-gray-600 truncate">
-                              Location: <strong className="text-gray-800 font-semibold">{buyerLocation}</strong>
+                              Location:{" "}
+                              <strong className="text-gray-800 font-semibold">{translateLocation(buyerLocation, t)}</strong>
                             </span>
                           </div>
 
                           <div className="flex items-center gap-1.5 truncate">
                             <Calendar size={13} className="text-gray-400 shrink-0" />
                             <span className="text-gray-600 truncate">
-                              Need by: <strong className="text-gray-800 font-semibold">{req.required_by ? req.required_by.split("T")[0] : "24 Sep 2026"}</strong>
+                              Need by:{" "}
+                              <strong className="text-gray-800 font-semibold">{formatNeedByDate(req.required_by)}</strong>
                             </span>
                           </div>
 
                           <div className="flex items-center gap-1.5 truncate">
                             <CropImage crop={req.crop_name || crop} size="xs" className="rounded-md shrink-0" />
                             <span className="text-gray-600 truncate">
-                              Required: <strong className="text-gray-800 font-semibold">{req.crop_name || crop} • {req.quantity} {req.unit || "quintal"}</strong>
+                              Required:{" "}
+                              <strong className="text-gray-800 font-semibold">
+                                {translateCrop(req.crop_name || crop, t)} • {req.quantity} {translateUnit(req.unit || "quintal", t)}
+                              </strong>
                             </span>
                           </div>
 
                           <div className="flex items-center gap-1.5 truncate">
                             <ShieldCheck size={13} className="text-gray-400 shrink-0" />
                             <span className="text-gray-600 truncate">
-                              Grade: <strong className="text-emerald-700 font-semibold">{req.quality_grade || "Grade A"}</strong>
+                              Grade:{" "}
+                              <strong className="text-emerald-700 font-semibold">{translateGrade(req.quality_grade || "Grade A", t)}</strong>
                             </span>
                           </div>
                         </div>
 
-                        {/* Bottom Row: Distance & Send Offer Button (4C) */}
-                        <div className="pt-1 flex items-center justify-between gap-2 border-t border-gray-100">
-                          <div className="text-[11px] text-gray-500 truncate flex items-center gap-1">
-                            <Truck size={12} className="text-blue-600 shrink-0" />
-                            <span className="truncate">{transit.formatted}</span>
+                        {/* 3. NET REALIZATION BREAKDOWN */}
+                        <div className="pt-2 border-t border-gray-100 space-y-2">
+                          <div className="text-[10px] sm:text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                            {t("buyers.netRealizationSection", "NET REALIZATION")}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-4 text-left">
+                            <div>
+                              <span className="text-xs text-gray-500 font-medium block">
+                                {t("buyers.grossValue", "Gross Value")}
+                              </span>
+                              <span className="text-sm sm:text-base font-bold text-gray-900 block mt-0.5">
+                                ₹{(req.grossValue ?? 0).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-xs text-gray-500 font-medium block">
+                                {t("buyers.logisticsCost", "Logistics Cost")}
+                              </span>
+                              <span className="text-sm sm:text-base font-bold text-rose-600 block mt-0.5">
+                                − ₹{(req.logisticsCost ?? 0).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Net Realization Highlight */}
+                          <div className="pt-2 border-t-2 border-dashed border-gray-200 flex items-baseline justify-between bg-emerald-50/80 px-3 py-2 rounded-xl border border-emerald-100">
+                            <span className="text-xs sm:text-sm font-bold text-emerald-900">
+                              {t("buyers.netRealizationLabel", "Net Realization:")}
+                            </span>
+                            <span className="text-base sm:text-lg font-black text-emerald-800">
+                              ₹{(req.netRealization ?? 0).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* 4. Bottom Row: Distance & Send Offer Button */}
+                        <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-gray-700 min-w-0">
+                            <Truck size={16} className="text-emerald-700 shrink-0" />
+                            <span className="truncate">
+                              {formatCardDistance(req, transit?.formatted)}
+                            </span>
                           </div>
 
                           <Button
-                            size="xs"
+                            size="sm"
                             variant="primary"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleOpenOfferModal(req);
                             }}
-                            icon={ArrowRight}
-                            className="shrink-0 shadow-2xs font-semibold"
+                            icon={Send}
+                            className="font-bold shadow-xs hover:shadow-sm shrink-0 ml-auto"
                           >
-                            Send Offer
+                            {t("produce.buyer_card_send_offer", "Send Offer")}
                           </Button>
                         </div>
                       </div>
@@ -1393,16 +1726,24 @@ export function SellProduce() {
         <Modal
           isOpen={!!selectedReq}
           onClose={() => setSelectedReq(null)}
-          title={`Submit Offer to ${selectedReq.buyer_name || "Buyer"}`}
-          subtitle={`Requirement: ${selectedReq.quantity} ${selectedReq.unit} of ${selectedReq.crop_name}`}
+          title={t("produce.modal_submit_offer_title", {
+            buyer: selectedReq.buyer_name || t("roles.buyer", "Buyer"),
+            defaultValue: `Submit Offer to ${selectedReq.buyer_name || "Buyer"}`,
+          })}
+          subtitle={t("produce.modal_submit_offer_subtitle", {
+            qty: selectedReq.quantity,
+            unit: translateUnit(selectedReq.unit, t),
+            crop: translateCrop(selectedReq.crop_name, t),
+            defaultValue: `Requirement: ${selectedReq.quantity} ${selectedReq.unit} of ${selectedReq.crop_name}`,
+          })}
         >
           <form onSubmit={handleSendOfferSubmit} className="space-y-4">
             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
               <CropImage crop={selectedReq.crop_name} size="card" className="rounded-xl shadow-xs shrink-0" />
               <div>
-                <h4 className="font-bold text-gray-900 text-base">{selectedReq.crop_name}</h4>
+                <h4 className="font-bold text-gray-900 text-base">{translateCrop(selectedReq.crop_name, t)}</h4>
                 <p className="text-xs text-gray-500">
-                  Target: <strong>{selectedReq.quantity} {selectedReq.unit}</strong> • Max Budget: <strong>₹{selectedReq.max_price || "Open"}</strong>
+                  {t("produce.target_label", "Target:")} <strong>{selectedReq.quantity} {translateUnit(selectedReq.unit, t)}</strong> • {t("produce.max_budget_label", "Max Budget:")} <strong>₹{selectedReq.max_price ? Number(selectedReq.max_price).toLocaleString() : t("produce.open_budget", "Open")}</strong>
                 </p>
               </div>
             </div>
@@ -1416,34 +1757,41 @@ export function SellProduce() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Offer Price (₹)"
+                label={t("produce.offer_price_label", "Offer Price (₹)")}
                 type="number"
                 required
                 value={offerPrice}
                 onChange={(e) => setOfferPrice(e.target.value)}
-                helperText={`Buyer's ceiling: ₹${selectedReq.max_price || "Open"}`}
+                helperText={t("produce.buyers_ceiling", {
+                  price: selectedReq.max_price ? Number(selectedReq.max_price).toLocaleString() : t("produce.open_budget", "Open"),
+                  defaultValue: `Buyer's ceiling: ₹${selectedReq.max_price || "Open"}`,
+                })}
               />
 
               <Input
-                label="Supply Quantity"
+                label={t("produce.supply_quantity_label", "Supply Quantity")}
                 type="number"
                 required
                 value={offerQty}
                 onChange={(e) => setOfferQty(e.target.value)}
-                helperText={`Requested: ${selectedReq.quantity} ${selectedReq.unit}`}
+                helperText={t("produce.requested_quantity", {
+                  qty: selectedReq.quantity,
+                  unit: translateUnit(selectedReq.unit, t),
+                  defaultValue: `Requested: ${selectedReq.quantity} ${selectedReq.unit}`,
+                })}
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Proposal Message / Note to Buyer
+                {t("produce.proposal_msg_label", "Proposal Message / Note to Buyer")}
               </label>
               <textarea
                 value={offerMsg}
                 onChange={(e) => setOfferMsg(e.target.value)}
                 rows={3}
                 className="w-full text-xs sm:text-sm border border-gray-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-gray-50/50"
-                placeholder="Describe crop quality, harvest date, logistics availability, etc."
+                placeholder={t("produce.proposal_msg_placeholder", "Describe crop quality, harvest date, logistics availability, etc.")}
               />
             </div>
 
@@ -1453,7 +1801,7 @@ export function SellProduce() {
                 type="button"
                 onClick={() => setSelectedReq(null)}
               >
-                Cancel
+                {t("produce.cancel_btn", "Cancel")}
               </Button>
               <Button
                 type="submit"
@@ -1461,7 +1809,7 @@ export function SellProduce() {
                 loading={submittingOffer}
                 icon={ArrowRight}
               >
-                Confirm & Submit Offer
+                {t("produce.confirm_submit_offer", "Confirm & Submit Offer")}
               </Button>
             </div>
           </form>
@@ -1472,8 +1820,8 @@ export function SellProduce() {
       <Modal
         isOpen={offerSuccessModal}
         onClose={() => setOfferSuccessModal(false)}
-        title="Offer Submitted to Buyer"
-        subtitle="Your commercial proposal has been recorded in the KIRAN database."
+        title={t("produce.modal_offer_success_title", "Offer Submitted to Buyer")}
+        subtitle={t("produce.modal_offer_success_subtitle", "Your commercial proposal has been recorded in the KIRAN database.")}
       >
         <div className="space-y-4">
           <div className="flex items-center gap-3">
@@ -1488,26 +1836,26 @@ export function SellProduce() {
           {offerSuccessData && (
             <div className="bg-gray-50 rounded-xl p-4 space-y-2 text-xs sm:text-sm text-gray-700">
               <div className="flex justify-between">
-                <span className="text-gray-500">Offer ID:</span>
+                <span className="text-gray-500">{t("produce.offer_id_label", "Offer ID:")}</span>
                 <span className="font-bold text-gray-900">#KS-OFFER-{offerSuccessData.offerId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Target Buyer:</span>
+                <span className="text-gray-500">{t("produce.target_buyer_label", "Target Buyer:")}</span>
                 <span className="font-semibold text-gray-900">{offerSuccessData.buyer}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Proposed Crop:</span>
-                <span className="font-semibold">{offerSuccessData.crop} ({offerSuccessData.quantity} {offerSuccessData.unit})</span>
+                <span className="text-gray-500">{t("produce.proposed_crop_label", "Proposed Crop:")}</span>
+                <span className="font-semibold">{translateCrop(offerSuccessData.crop, t)} ({offerSuccessData.quantity} {translateUnit(offerSuccessData.unit, t)})</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Offered Rate:</span>
+                <span className="text-gray-500">{t("produce.offered_rate_label", "Offered Rate:")}</span>
                 <span className="font-bold text-emerald-700">₹{offerSuccessData.price}</span>
               </div>
             </div>
           )}
 
           <p className="text-xs text-gray-500">
-            The buyer can accept, counter-offer, or reject this proposal. You can monitor and respond to counter-proposals in My Offers.
+            {t("produce.offer_followup_note", "The buyer can accept, counter-offer, or reject this proposal. You can monitor and respond to counter-proposals in My Offers.")}
           </p>
 
           <div className="flex gap-3 pt-2">
@@ -1515,11 +1863,11 @@ export function SellProduce() {
               className="flex-1"
               onClick={() => setOfferSuccessModal(false)}
             >
-              Done
+              {t("produce.done_btn", "Done")}
             </Button>
             <Link to="/offers" className="flex-1">
               <Button variant="outline" className="w-full">
-                View in My Offers
+                {t("produce.view_my_offers", "View in My Offers")}
               </Button>
             </Link>
           </div>
@@ -1561,6 +1909,82 @@ export function SellProduce() {
           setSelectedOfferForDetails(null);
           handleOpenOfferModal(req);
         }}
+      />
+
+      {/* Edit Listing Price Modal (Action #5) */}
+      {editingProduce && (
+        <Modal
+          isOpen={Boolean(editingProduce)}
+          onClose={() => setEditingProduce(null)}
+          title={t("produce.edit_listing_title", "Update Listing Price")}
+          subtitle={`${translateCrop(editingProduce.crop_name, t)} • Lot #${String(editingProduce.id).padStart(4, "0")}`}
+          maxWidth="max-w-md"
+        >
+          <form onSubmit={handleSaveEditPrice} className="space-y-4">
+            <div className="bg-gray-50 rounded-xl p-3.5 border border-gray-100 text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-gray-500">{t("produce.current_price_label", "Current Quoted Price:")}</span>
+                <span className="font-semibold text-gray-800">
+                  ₹{Number(editingProduce.expected_price).toLocaleString()} / {t("produce.per_quintal", "quintal")}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">{t("produce.quantity_label", "Quantity:")}</span>
+                <span className="font-semibold text-gray-800">
+                  {editingProduce.quantity} {translateUnit(editingProduce.unit, t)}
+                </span>
+              </div>
+              {editingProduce.quality_grade && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">{t("produce.grade_label", "Grade:")}</span>
+                  <span className="font-semibold text-gray-800">
+                    {translateGrade(editingProduce.quality_grade, t)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <Input
+              label={t("produce.new_price_label", "New Expected Price (₹ / quintal)")}
+              type="number"
+              min="100"
+              value={editPriceVal}
+              onChange={(e) => setEditPriceVal(e.target.value)}
+              suffix="₹/q"
+              required
+              autoFocus
+            />
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingProduce(null)}
+                disabled={savingEdit}
+              >
+                {t("common.cancel", "Cancel")}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={savingEdit}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {t("common.save", "Save Changes")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* MSP Protection Alert Modal */}
+      <MspAlertModal
+        isOpen={mspAlertModal.isOpen}
+        onClose={() => setMspAlertModal((prev) => ({ ...prev, isOpen: false }))}
+        onProceed={mspAlertModal.onProceed}
+        mspData={mspAlertModal.mspData}
+        actionType={mspAlertModal.actionType}
+        isSubmitting={listingProduce || savingEdit || submittingOffer}
       />
     </div>
   );

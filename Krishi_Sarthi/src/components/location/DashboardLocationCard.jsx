@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { useTranslation } from "react-i18next";
 import {
   MapPin,
   ChevronRight,
@@ -6,8 +7,13 @@ import {
 } from "lucide-react";
 import { AuthContext } from "../../context/AuthContext";
 import { useAddresses } from "../../context/AddressContext";
+import {
+  translateState,
+  translateDistrict,
+} from "../../utils/translationHelpers";
 
 export function DashboardLocationCard({ className = "" }) {
+  const { t } = useTranslation();
   const { user } = useContext(AuthContext) || {};
   const {
     defaultAddress,
@@ -21,10 +27,10 @@ export function DashboardLocationCard({ className = "" }) {
   // Contextual labels based on user role
   const roleLabel =
     userRole === "buyer"
-      ? "Procurement Warehouse"
+      ? t("navbar.procurement_warehouse", "Procurement Warehouse")
       : userRole === "fpo"
-      ? "Aggregation Hub"
-      : "Primary Farmgate";
+      ? t("navbar.aggregation_hub", "Aggregation Hub")
+      : t("navbar.primary_farmgate", "Primary Farmgate");
 
   // Active location: selected address or default address
   const activeLocation = selectedAddress || defaultAddress;
@@ -36,6 +42,13 @@ export function DashboardLocationCard({ className = "" }) {
   const handleOpenAdd = () => {
     openAddAddress({ flowContext: "normal" });
   };
+
+  const emptyHint =
+    userRole === "buyer"
+      ? t("location.location_hint_buyer", "Set your procurement warehouse to activate live mandi rates & pickup logistics")
+      : userRole === "fpo"
+      ? t("location.location_hint_fpo", "Set your aggregation hub to activate live mandi rates & pickup logistics")
+      : t("location.location_hint_farmer", "Set your primary farmgate to activate live mandi rates & pickup logistics");
 
   if (!activeLocation) {
     // EMPTY STATE: No saved address yet
@@ -53,17 +66,17 @@ export function DashboardLocationCard({ className = "" }) {
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                  Location Setup
+                  {t("location.location_setup", "Location Setup")}
                 </span>
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-semibold">
-                  Required
+                  {t("common.required", "Required")}
                 </span>
               </div>
               <h4 className="text-sm sm:text-base font-bold text-gray-900 group-hover:text-emerald-800 transition-colors">
-                Add Location
+                {t("location.add_location", "Add Location")}
               </h4>
               <p className="text-xs text-gray-500 mt-0.5">
-                Set your {roleLabel.toLowerCase()} to activate live mandi rates & pickup logistics
+                {emptyHint}
               </p>
             </div>
           </div>
@@ -71,7 +84,7 @@ export function DashboardLocationCard({ className = "" }) {
           <div className="shrink-0">
             <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-1 rounded-xl group-hover:bg-emerald-600 group-hover:text-white transition-all">
               <Plus size={14} />
-              <span>Add</span>
+              <span>{t("location.add", "Add")}</span>
             </span>
           </div>
         </div>
@@ -105,26 +118,31 @@ export function DashboardLocationCard({ className = "" }) {
 
               {Boolean(activeLocation.is_default) && (
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  Default
+                  {t("common.default", "Default")}
                 </span>
               )}
             </div>
 
             {/* Village / Locality prominent */}
             <h4 className="text-sm sm:text-base font-bold text-gray-900 group-hover:text-emerald-800 transition-colors truncate mt-0.5">
-              {activeLocation.village_locality || activeLocation.name || "Operational Location"}
+              {activeLocation.village_locality || activeLocation.name || t("location.operational_location", "Operational Location")}
             </h4>
 
             {/* District, State • Pincode */}
             <p className="text-xs text-gray-500 truncate mt-0.5">
-              {[activeLocation.district, activeLocation.state].filter(Boolean).join(", ")}
+              {[
+                translateDistrict(activeLocation.district, t) || activeLocation.district,
+                translateState(activeLocation.state, t) || activeLocation.state,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               {activeLocation.pincode ? ` • ${activeLocation.pincode}` : ""}
             </p>
           </div>
         </div>
 
         <div className="shrink-0 flex items-center gap-1 text-xs font-semibold text-emerald-700 group-hover:text-emerald-800 group-hover:translate-x-0.5 transition-all">
-          <span>Change</span>
+          <span>{t("location.change", "Change")}</span>
           <ChevronRight size={15} />
         </div>
       </div>

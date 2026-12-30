@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -20,23 +21,30 @@ import {
   FileCheck,
   Truck,
 } from "lucide-react";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+  translateStatus,
+} from "../../utils/translationHelpers";
 
 export function FPOContracts() {
+  const { t } = useTranslation();
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const loadContracts = async () => {
+  const loadContracts = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get("/api/fpo/contracts");
       setContracts(res.contracts || []);
     } catch (err) {
       console.error("Error loading FPO contracts:", err);
-      setError(err.message || "Failed to load contracts.");
+      setError(err.message || t("common.loading"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -51,24 +59,24 @@ export function FPOContracts() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              FPO Binding Trade Contracts
+              {t("fpo.contracts_title")}
             </h1>
             <Badge variant="emerald" dot>
-              Digital Deeds
+              {t("fpo.active_contracts")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Finalized digital sale deeds with verified buyers. Lock in guaranteed procurement terms and settlement values.
+            {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadContracts}>
-            Refresh
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => loadContracts({ silent: true })}>
+            {t("common.refresh")}
           </Button>
           <Link to="/fpo/offers">
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-              Check Active Bids
+              {t("fpo.active_bids")}
             </Button>
           </Link>
         </div>
@@ -84,7 +92,7 @@ export function FPOContracts() {
       {/* Contracts Listing */}
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <LoadingState message="Loading your finalized contracts..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : contracts.length === 0 ? (
         <Card className="text-center py-16 px-6 border-dashed border-2 border-gray-200">
@@ -92,13 +100,13 @@ export function FPOContracts() {
             <div className="h-16 w-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
               <ReceiptText size={32} />
             </div>
-            <h2 className="text-xl font-bold text-gray-900">No Finalized Contracts Yet</h2>
+            <h2 className="text-xl font-bold text-gray-900">{t("common.none")}</h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              When an enterprise buyer accepts your offer, an enforceable digital deed will be minted here containing the final agreed terms.
+              {t("fpo.dashboard_subtitle")}
             </p>
             <Link to="/fpo/marketplace">
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                Find Buyer Demands
+                {t("fpo.explore_board")}
               </Button>
             </Link>
           </div>
@@ -117,17 +125,17 @@ export function FPOContracts() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                        Contract #{contract.id}: {contract.crop_name} Consignment
+                        #{contract.id}: {translateCrop(contract.crop_name, t)}
                       </h2>
                       <StatusBadge status={contract.status === "active" ? "Confirmed" : contract.status || "Active"} />
                       {contract.lot_number && (
                         <Badge variant="purple">
-                          Aggregated Lot: {contract.lot_number}
+                          {t("fpo.aggregated_lots")}: {contract.lot_number}
                         </Badge>
                       )}
                     </div>
                     <p className="text-xs text-gray-500 mt-1 flex flex-wrap items-center gap-2">
-                      <span>Minted: {new Date(contract.created_at).toLocaleDateString()}</span>
+                      <span>{t("common.date")}: {new Date(contract.created_at).toLocaleDateString()}</span>
                       <span>•</span>
                       <span>Offer #{contract.offer_id}</span>
                       <span>•</span>
@@ -137,7 +145,7 @@ export function FPOContracts() {
                 </div>
 
                 <div className="flex sm:flex-col items-baseline sm:items-end justify-between">
-                  <span className="text-xs text-gray-400 uppercase">Total Contract Value</span>
+                  <span className="text-xs text-gray-400 uppercase">{t("common.total")}</span>
                   <span className="text-2xl sm:text-3xl font-extrabold text-emerald-700">
                     ₹{Number(contract.total_amount).toLocaleString()}
                   </span>
@@ -147,46 +155,35 @@ export function FPOContracts() {
               {/* Terms Breakdown */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 py-4 text-xs sm:text-sm">
                 <div>
-                  <span className="text-xs text-gray-400 block">Agreed Unit Rate</span>
+                  <span className="text-xs text-gray-400 block">{t("common.rate")}</span>
                   <span className="font-bold text-gray-900 text-base">
-                    ₹{Number(contract.agreed_price).toLocaleString()} / {contract.unit}
+                    ₹{Number(contract.agreed_price).toLocaleString()} / {translateUnit(contract.unit, t)}
                   </span>
-                  <span className="text-[11px] text-emerald-600 block mt-0.5">Final agreed terms</span>
                 </div>
 
                 <div>
-                  <span className="text-xs text-gray-400 block">Contracted Volume</span>
+                  <span className="text-xs text-gray-400 block">{t("common.quantity")}</span>
                   <span className="font-bold text-gray-900 text-base">
-                    {Number(contract.quantity).toLocaleString()} {contract.unit}
+                    {Number(contract.quantity).toLocaleString()} {translateUnit(contract.unit, t)}
                   </span>
                   <span className="text-[11px] text-gray-500 block mt-0.5">
-                    Grade: {contract.quality_grade || "Grade A"}
+                    {t("common.grade")}: {translateGrade(contract.quality_grade || "Grade A", t)}
                   </span>
                 </div>
 
                 <div>
-                  <span className="text-xs text-gray-400 block">Delivery Destination</span>
+                  <span className="text-xs text-gray-400 block">{t("buyer_requirements.warehouseLocation")}</span>
                   <span className="font-bold text-gray-900 text-base flex items-center gap-1">
                     <MapPin size={14} className="text-emerald-600 shrink-0" />
                     <span className="truncate">{contract.delivery_location || "Buyer Receiving Warehouse"}</span>
                   </span>
-                  {contract.required_by && (
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Required by: {new Date(contract.required_by).toLocaleDateString()}
-                    </span>
-                  )}
                 </div>
 
                 <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-xs">
                   <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
-                    Institutional Buyer
+                    {t("common.buyer")}
                   </span>
                   <p className="font-bold text-gray-900 text-sm mt-0.5">{contract.buyer_name}</p>
-                  {contract.buyer_email && (
-                    <p className="text-[11px] text-gray-500 truncate flex items-center gap-1 mt-0.5">
-                      <Mail size={11} /> {contract.buyer_email}
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -195,14 +192,14 @@ export function FPOContracts() {
                 <div className="flex items-center gap-2 text-gray-600">
                   <PackageCheck size={14} className="text-emerald-600" />
                   <span>
-                    FPO Collective Depot: <strong>{contract.aggregation_center || "Regional Hub"}</strong>
+                    Depot: <strong>{contract.aggregation_center || "Regional Hub"}</strong>
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <Link to="/support">
                     <Button size="xs" variant="outline" icon={ShieldCheck}>
-                      Dispute Support
+                      {t("support.title")}
                     </Button>
                   </Link>
                 </div>

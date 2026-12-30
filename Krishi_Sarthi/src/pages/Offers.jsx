@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
   FileText,
@@ -8,6 +9,8 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
+  XCircle,
+  Ban,
   AlertCircle,
   MapPin,
   Send,
@@ -31,8 +34,16 @@ import { CropImage } from "../components/ui/CropImage";
 import { EmptyState } from "../components/ui/EmptyState";
 import { LoadingState } from "../components/ui/LoadingState";
 import { BuyerProfileModal, resolveBuyerProfile } from "../components/BuyerProfileModal";
+import { MspAlertModal } from "../components/MspAlertModal";
+import { checkMspThreshold } from "../utils/mspClient";
 import { animateStagger } from "../utils/animations";
 import { api } from "../services/api";
+import {
+  translateCrop,
+  translateUnit,
+  translateGrade,
+  translateStatus,
+} from "../utils/translationHelpers";
 
 /**
  * Calculates effective status:
@@ -120,6 +131,7 @@ function matchesDateFilter(dateStr, filterKey, customStart, customEnd) {
 }
 
 export function Offers() {
+  const { t } = useTranslation();
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -147,17 +159,37 @@ export function Offers() {
   const [submittingCounter, setSubmittingCounter] = useState(false);
   const [counterError, setCounterError] = useState("");
 
-  const containerRef = useRef(null);
+  // Bilateral Action Modals State
+  const [confirmOfferModal, setConfirmOfferModal] = useState(null);
+  const [confirmingOffer, setConfirmingOffer] = useState(false);
+  const [dealSuccessResult, setDealSuccessResult] = useState(null);
 
-  const fetchOffers = async () => {
+  const [rejectOfferModal, setRejectOfferModal] = useState(null);
+  const [rejectingOffer, setRejectingOffer] = useState(false);
+
+  const [cancelOfferModal, setCancelOfferModal] = useState(null);
+  const [cancellingOffer, setCancellingOffer] = useState(false);
+
+  // MSP Advisory Alert Modal State
+  const [mspAlertModal, setMspAlertModal] = useState({
+    isOpen: false,
+    mspData: null,
+    actionType: "default",
+    onProceed: null,
+  });
+
+  const containerRef = useRef(null);
+  const hasAnimatedRef = useRef(false);
+
+  const fetchOffers = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await api.get("/api/offers/my");
       setOffers(data?.offers || []);
     } catch (err) {
       console.error("Failed to load offers:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -165,13 +197,15 @@ export function Offers() {
     fetchOffers();
   }, []);
 
+  // Animate cards ONCE after initial load (never re-fade on search typing or filter changes)
   useEffect(() => {
-    if (containerRef.current && !loading) {
+    if (containerRef.current && !loading && !hasAnimatedRef.current) {
+      hasAnimatedRef.current = true;
       animateStagger(containerRef.current.querySelectorAll(".offer-card-anim"), {
         delay: 0.04,
       });
     }
-  }, [loading, statusFilter, cropFilter, offerTypeFilter, dateFilter, sortBy, searchQuery]);
+  }, [loading]);
 
   // Dynamic list of unique crops from real offer data
   const dynamicCropOptions = useMemo(() => {
@@ -325,8 +359,8 @@ export function Offers() {
     }
   };
 
-  const handleCounterSubmit = async (e) => {
-    e.preventDefault();
+  // --- Action #2: Farmer Counter-Offer Submission with MSP Protection ---
+  const executeCounterSubmit = async (confirmBelowMsp = false) => {
     if (!activeOffer) return;
 
     setSubmittingCounter(true);
@@ -338,17 +372,159 @@ export function Offers() {
         price: Number(counterPrice),
         quantity: Number(counterQuantity),
         message: counterMessage,
+        confirm_below_msp: confirmBelowMsp,
       });
 
       // Refresh negotiation history & offers
       const res = await api.get(`/api/negotiations/${activeOffer.id}`);
       setNegotiations(res?.negotiations || []);
       setCounterMessage("");
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
       fetchOffers();
     } catch (err) {
-      setCounterError(err.message || "Failed to submit counter offer");
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType: "counter_offer",
+          onProceed: () => executeCounterSubmit(true),
+        });
+      } else {
+        setCounterError(err.message || "Failed to submit counter offer");
+      }
     } finally {
       setSubmittingCounter(false);
+    }
+  };
+
+  const handleCounterSubmit = async (e) => {
+    if (e) e.preventDefault();
+    if (!activeOffer) return;
+
+    // Check MSP before submitting counter offer
+    const check = await checkMspThreshold({
+      crop: activeOffer.crop_name,
+      price: Number(counterPrice),
+      unit: activeOffer.unit || "quintal",
+      grade: activeOffer.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType: "counter_offer",
+        onProceed: () => executeCounterSubmit(true),
+      });
+      return;
+    }
+
+    await executeCounterSubmit(false);
+  };
+
+  // --- Actions #1 & #3: Deal Confirmation (Offer Acceptance / Counter Acceptance) with MSP Protection ---
+  const executeConfirmDeal = async (confirmBelowMsp = false) => {
+    if (!confirmOfferModal) return;
+    setConfirmingOffer(true);
+    try {
+      const res = await api.patch(`/api/offers/${confirmOfferModal.id}/status`, {
+        status: "accepted",
+        confirm_below_msp: confirmBelowMsp,
+      });
+      setDealSuccessResult({
+        contractId: res?.contractId,
+        crop: confirmOfferModal.crop_name,
+        buyer: confirmOfferModal.buyer_name,
+      });
+      setMspAlertModal((prev) => ({ ...prev, isOpen: false }));
+      setConfirmOfferModal(null);
+      if (activeOffer?.id === confirmOfferModal.id) {
+        setActiveOffer(null);
+      }
+      await fetchOffers({ silent: true });
+    } catch (err) {
+      const mspWarning = err?.data?.mspWarning || err?.response?.data?.mspWarning;
+      const mspData = err?.data?.mspData || err?.response?.data?.mspData;
+      if (mspWarning && mspData) {
+        const actionType = confirmOfferModal.latest_counter_price ? "accept_counter" : "accept_offer";
+        setMspAlertModal({
+          isOpen: true,
+          mspData: mspData,
+          actionType,
+          onProceed: () => executeConfirmDeal(true),
+        });
+      } else {
+        alert(err.message || "Failed to confirm deal");
+      }
+    } finally {
+      setConfirmingOffer(false);
+    }
+  };
+
+  const handleConfirmDealSubmit = async () => {
+    if (!confirmOfferModal) return;
+
+    const dealPrice = Number(confirmOfferModal.latest_counter_price || confirmOfferModal.offer_price);
+    const actionType = confirmOfferModal.latest_counter_price ? "accept_counter" : "accept_offer";
+
+    // Check MSP before confirming deal
+    const check = await checkMspThreshold({
+      crop: confirmOfferModal.crop_name,
+      price: dealPrice,
+      unit: confirmOfferModal.unit || "quintal",
+      grade: confirmOfferModal.quality_grade,
+    });
+
+    if (check.isBelowMsp) {
+      setMspAlertModal({
+        isOpen: true,
+        mspData: check.mspData,
+        actionType,
+        onProceed: () => executeConfirmDeal(true),
+      });
+      return;
+    }
+
+    await executeConfirmDeal(false);
+  };
+
+  const handleRejectDealSubmit = async () => {
+    if (!rejectOfferModal) return;
+    setRejectingOffer(true);
+    try {
+      await api.patch(`/api/offers/${rejectOfferModal.id}/status`, {
+        status: "rejected",
+      });
+      setRejectOfferModal(null);
+      if (activeOffer?.id === rejectOfferModal.id) {
+        setActiveOffer(null);
+      }
+      await fetchOffers({ silent: true });
+    } catch (err) {
+      alert(err.message || "Failed to reject offer");
+    } finally {
+      setRejectingOffer(false);
+    }
+  };
+
+  const handleCancelOfferSubmit = async () => {
+    if (!cancelOfferModal) return;
+    setCancellingOffer(true);
+    try {
+      await api.patch(`/api/offers/${cancelOfferModal.id}/status`, {
+        status: "cancelled",
+      });
+      setCancelOfferModal(null);
+      if (activeOffer?.id === cancelOfferModal.id) {
+        setActiveOffer(null);
+      }
+      await fetchOffers({ silent: true });
+    } catch (err) {
+      alert(err.message || "Failed to cancel offer");
+    } finally {
+      setCancellingOffer(false);
     }
   };
 
@@ -359,20 +535,20 @@ export function Offers() {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              My Offers & Negotiations
+              {t("offers.title")}
             </h1>
             <Badge variant="emerald" dot>
-              Commercial Hub
+              {t("offers.commercialHub")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Review incoming buyer proposals, manage counter-negotiations, and track your submitted farmgate offers.
+            {t("offers.subtitle")}
           </p>
         </div>
 
         <Link to="/buyers">
           <Button size="sm" variant="primary" icon={ArrowRight}>
-            Find & Match Buyers
+            {t("offers.findMatchBuyers")}
           </Button>
         </Link>
       </div>
@@ -381,21 +557,21 @@ export function Offers() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-gray-200/90 shadow-2xs space-y-0.5">
           <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider block">
-            Total Offers
+            {t("offers.totalOffers")}
           </span>
           <p className="text-2xl font-black text-gray-900">{counts.all}</p>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-blue-200/80 shadow-2xs space-y-0.5">
           <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider block">
-            From Buyers
+            {t("offers.fromBuyers")}
           </span>
           <p className="text-2xl font-black text-blue-700">{counts.received}</p>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-amber-200/80 shadow-2xs space-y-0.5">
           <span className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider block">
-            Negotiating / Active
+            {t("offers.negotiatingActive")}
           </span>
           <p className="text-2xl font-black text-amber-700">
             {counts.negotiating + counts.pending}
@@ -404,7 +580,7 @@ export function Offers() {
 
         <div className="bg-white p-3.5 rounded-xl border border-emerald-200/80 shadow-2xs space-y-0.5">
           <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider block">
-            Accepted Deals
+            {t("offers.acceptedDeals")}
           </span>
           <p className="text-2xl font-black text-emerald-700">{counts.accepted}</p>
         </div>
@@ -422,7 +598,7 @@ export function Offers() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Buyer name, Crop commodity, or Offer ID..."
+            placeholder={t("offers.searchPlaceholder")}
             className="w-full pl-10 pr-4 py-2.5 bg-gray-50/70 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
           />
           {searchQuery && (
@@ -431,7 +607,7 @@ export function Offers() {
               onClick={() => setSearchQuery("")}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-semibold px-1.5 py-0.5 rounded cursor-pointer"
             >
-              Clear
+              {t("common.clear")}
             </button>
           )}
         </div>
@@ -441,17 +617,17 @@ export function Offers() {
           {/* Status Filter */}
           <div>
             <label className="block text-[11px] font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Status
+              {t("offers.status")}
             </label>
             <Select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               options={[
-                { value: "all", label: `All Statuses (${counts.all})` },
-                { value: "pending", label: `Pending (${counts.pending})` },
-                { value: "negotiating", label: `Negotiating (${counts.negotiating})` },
-                { value: "accepted", label: `Accepted (${counts.accepted})` },
-                { value: "rejected", label: `Rejected (${counts.rejected})` },
+                { value: "all", label: `${t("offers.allStatuses")} (${counts.all})` },
+                { value: "pending", label: `${t("statuses.pending")} (${counts.pending})` },
+                { value: "negotiating", label: `${t("statuses.negotiating")} (${counts.negotiating})` },
+                { value: "accepted", label: `${t("statuses.accepted")} (${counts.accepted})` },
+                { value: "rejected", label: `${t("statuses.rejected")} (${counts.rejected})` },
               ]}
               className="text-xs"
             />
@@ -460,14 +636,14 @@ export function Offers() {
           {/* Crop Filter */}
           <div>
             <label className="block text-[11px] font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Crop
+              {t("offers.filterCrop")}
             </label>
             <Select
               value={cropFilter}
               onChange={(e) => setCropFilter(e.target.value)}
               options={[
-                { value: "all", label: "All Crops" },
-                ...dynamicCropOptions.map((c) => ({ value: c, label: c })),
+                { value: "all", label: t("offers.allCrops") },
+                ...dynamicCropOptions.map((c) => ({ value: c, label: translateCrop(c, t) })),
               ]}
               className="text-xs"
             />
@@ -476,15 +652,15 @@ export function Offers() {
           {/* Offer Type Filter (Direction) */}
           <div>
             <label className="block text-[11px] font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Offer Type
+              {t("offers.offerType")}
             </label>
             <Select
               value={offerTypeFilter}
               onChange={(e) => setOfferTypeFilter(e.target.value)}
               options={[
-                { value: "all", label: `All Offers (${counts.all})` },
-                { value: "received", label: `Received from Buyers (${counts.received})` },
-                { value: "sent", label: `Sent by Me (${counts.sent})` },
+                { value: "all", label: `${t("offers.allTypes")} (${counts.all})` },
+                { value: "received", label: `${t("offers.fromBuyersType")} (${counts.received})` },
+                { value: "sent", label: `${t("offers.sentByYouType")} (${counts.sent})` },
               ]}
               className="text-xs"
             />
@@ -493,19 +669,19 @@ export function Offers() {
           {/* Date Filter */}
           <div>
             <label className="block text-[11px] font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Date Filter
+              {t("offers.dateRange")}
             </label>
             <Select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
               options={[
-                { value: "all", label: "All Time" },
-                { value: "today", label: "Today" },
-                { value: "7days", label: "Last 7 Days" },
-                { value: "30days", label: "Last 30 Days" },
-                { value: "thisMonth", label: "This Month" },
-                { value: "lastMonth", label: "Last Month" },
-                { value: "custom", label: "Custom Range..." },
+                { value: "all", label: t("offers.allDates") },
+                { value: "today", label: t("offers.today") },
+                { value: "7days", label: t("offers.last7Days") },
+                { value: "30days", label: t("offers.last30Days") },
+                { value: "thisMonth", label: t("offers.thisMonth") },
+                { value: "lastMonth", label: t("offers.lastMonth") },
+                { value: "custom", label: t("offers.customRange") },
               ]}
               className="text-xs"
             />
@@ -514,17 +690,17 @@ export function Offers() {
           {/* Sort Filter */}
           <div>
             <label className="block text-[11px] font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Sort By
+              {t("offers.sortBy")}
             </label>
             <Select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               options={[
-                { value: "newest", label: "Newest First" },
-                { value: "oldest", label: "Oldest First" },
-                { value: "rate_high", label: "Highest Offer Rate" },
-                { value: "rate_low", label: "Lowest Offer Rate" },
-                { value: "qty_high", label: "Highest Quantity" },
+                { value: "newest", label: t("offers.newest") },
+                { value: "oldest", label: t("offers.oldest") },
+                { value: "rate_high", label: t("offers.priceHigh") },
+                { value: "rate_low", label: t("offers.priceLow") },
+                { value: "qty_high", label: t("offers.qtyHigh") },
               ]}
               className="text-xs"
             />
@@ -535,7 +711,7 @@ export function Offers() {
         {dateFilter === "custom" && (
           <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200 flex-wrap">
             <span className="text-xs font-semibold text-gray-700 flex items-center gap-1">
-              <Calendar size={13} className="text-emerald-600" /> Date Range:
+              <Calendar size={13} className="text-emerald-600" /> {t("offers.dateRange")}:
             </span>
             <div className="flex items-center gap-2">
               <input
@@ -544,7 +720,7 @@ export function Offers() {
                 onChange={(e) => setCustomStartDate(e.target.value)}
                 className="text-xs p-1.5 bg-white border border-gray-300 rounded-lg text-gray-800"
               />
-              <span className="text-xs text-gray-400">to</span>
+              <span className="text-xs text-gray-400">-</span>
               <input
                 type="date"
                 value={customEndDate}
@@ -558,8 +734,8 @@ export function Offers() {
         {/* Active Filter State Summary & Reset */}
         <div className="flex items-center justify-between text-xs text-gray-500 pt-1 border-t border-gray-100 flex-wrap gap-2">
           <span>
-            Showing <strong>{filteredAndSortedOffers.length}</strong> of{" "}
-            <strong>{offers.length}</strong> total offers
+            {t("common.showing", "Showing")} <strong>{filteredAndSortedOffers.length}</strong> /{" "}
+            <strong>{offers.length}</strong>
           </span>
 
           {hasActiveFilters && (
@@ -569,7 +745,7 @@ export function Offers() {
               className="text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1 cursor-pointer hover:underline"
             >
               <RotateCcw size={13} />
-              Reset All Filters
+              {t("offers.resetFilters")}
             </button>
           )}
         </div>
@@ -578,26 +754,26 @@ export function Offers() {
       {/* Offers Grid: EXACTLY 2 per row on Desktop (lg:grid-cols-2) and 1 on Mobile */}
       {loading ? (
         <div className="min-h-[35vh] flex items-center justify-center">
-          <LoadingState message="Fetching your real-time offers and negotiations..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : filteredAndSortedOffers.length === 0 ? (
         <EmptyState
-          title="No Matching Offers Found"
+          title={t("offers.noOffersFound")}
           description={
             hasActiveFilters
-              ? "No offers match your selected filter criteria. Try broadening your filters or clearing search terms."
-              : "You have not submitted or received any commercial crop offers yet. Browse open buyer demands to initiate proposals."
+              ? t("offers.noOffersDesc")
+              : t("offers.noOffersDesc")
           }
           icon={FileText}
           action={
             hasActiveFilters ? (
               <Button size="sm" variant="outline" onClick={handleResetFilters}>
-                Clear All Filters
+                {t("offers.resetFilters")}
               </Button>
             ) : (
               <Link to="/buyers">
                 <Button size="sm" variant="primary">
-                  Browse Buyer Demands
+                  {t("offers.findMatchBuyers")}
                 </Button>
               </Link>
             )
@@ -643,12 +819,12 @@ export function Offers() {
                       {isReceived ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200 shadow-2xs">
                           <ArrowDownLeft size={13} className="text-blue-600" />
-                          Received from Buyer
+                          {t("offers.fromBuyersType")}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs">
                           <ArrowUpRight size={13} className="text-emerald-600" />
-                          Sent by You
+                          {t("offers.sentByYouType")}
                         </span>
                       )}
 
@@ -678,7 +854,7 @@ export function Offers() {
                           setSelectedBuyerForProfile(o);
                         }}
                         className="cursor-pointer shrink-0"
-                        title={`View ${buyerProfile.name}'s verified profile`}
+                        title={buyerProfile.name}
                       >
                         <Avatar
                           name={buyerProfile.name}
@@ -706,7 +882,7 @@ export function Offers() {
                         <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5 truncate">
                           <MapPin size={12} className="text-emerald-600 shrink-0" />
                           <span className="truncate">
-                            {buyerProfile.location || "Delivery Point on Record"}
+                            {buyerProfile.location || t("common.location")}
                           </span>
                         </p>
                       </div>
@@ -720,7 +896,7 @@ export function Offers() {
                       }}
                       className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-white px-2.5 py-1 rounded-lg border border-gray-200 shadow-2xs hover:bg-emerald-50 shrink-0 cursor-pointer hidden sm:inline-block"
                     >
-                      Buyer Profile →
+                      {t("buyers.viewProfile")} →
                     </button>
                   </div>
 
@@ -731,7 +907,6 @@ export function Offers() {
                       setSelectedOfferForDetail(o);
                     }}
                     className="bg-white hover:bg-emerald-50/20 border border-gray-200 hover:border-emerald-300 rounded-xl p-3.5 sm:p-4 transition-all cursor-pointer space-y-3 shadow-2xs"
-                    title="Click to inspect complete crop & offer details"
                   >
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       {/* Real Natural Crop Photograph + Commodity Info */}
@@ -743,13 +918,13 @@ export function Offers() {
                         />
                         <div>
                           <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">
-                            Commodity & Grade
+                            {t("market.commodity")} & {t("common.grade")}
                           </span>
                           <h4 className="font-extrabold text-gray-900 text-base sm:text-lg leading-snug">
-                            {o.crop_name}
+                            {translateCrop(o.crop_name, t)}
                           </h4>
                           <span className="inline-block text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded mt-0.5">
-                            {o.quality_grade || "Grade A"}
+                            {translateGrade(o.quality_grade, t)}
                           </span>
                         </div>
                       </div>
@@ -757,19 +932,19 @@ export function Offers() {
                       {/* Offered Rate Banner */}
                       <div className="text-right">
                         <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">
-                          {isNegotiating ? "Current Negotiated Rate" : "Offered Rate"}
+                          {isNegotiating ? t("offers.activeCounter") : t("offers.offered_price")}
                         </span>
                         <div className="flex items-baseline justify-end gap-1 mt-0.5">
                           <span className="text-2xl sm:text-3xl font-black text-emerald-700">
                             ₹{activeRate.toLocaleString()}
                           </span>
                           <span className="text-xs font-semibold text-gray-500">
-                            / {o.unit || "unit"}
+                            / {translateUnit(o.unit, t)}
                           </span>
                         </div>
                         {o.max_price && (
                           <span className="text-[11px] text-gray-400 block mt-0.5">
-                            Buyer ceiling: ₹{Number(o.max_price).toLocaleString()}
+                            {t("buyers.ceilingRate")}: ₹{Number(o.max_price).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -779,16 +954,16 @@ export function Offers() {
                     <div className="grid grid-cols-3 gap-2 pt-2 border-t border-gray-100 text-xs">
                       <div>
                         <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                          Supply Volume
+                          {t("offers.counterQuantity")}
                         </span>
                         <span className="font-bold text-gray-900 text-sm mt-0.5 block">
-                          {activeQty} {o.unit}
+                          {activeQty} {translateUnit(o.unit, t)}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                          Est. Total Value
+                          {t("dashboard.total_value")}
                         </span>
                         <span className="font-bold text-emerald-700 text-sm mt-0.5 block">
                           ₹{totalValue.toLocaleString()}
@@ -797,7 +972,7 @@ export function Offers() {
 
                       <div>
                         <span className="text-gray-400 block text-[10px] uppercase font-semibold">
-                          Submitted Date
+                          {t("common.date")}
                         </span>
                         <span className="font-semibold text-gray-700 flex items-center gap-1 mt-1">
                           <Clock size={12} className="text-gray-400 shrink-0" />
@@ -815,7 +990,7 @@ export function Offers() {
                       <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 text-xs space-y-0.5">
                         <span className="font-bold text-amber-900 flex items-center gap-1">
                           <MessageSquare size={12} className="text-amber-700" />
-                          Latest Counter Message:
+                          {t("offers.activeCounter")}:
                         </span>
                         <p className="text-amber-800 italic">
                           "{o.latest_counter_message}"
@@ -823,7 +998,7 @@ export function Offers() {
                       </div>
                     ) : o.message ? (
                       <div className="p-2.5 rounded-lg bg-gray-50 border border-gray-200 text-xs space-y-0.5">
-                        <span className="font-semibold text-gray-700">Proposal note:</span>
+                        <span className="font-semibold text-gray-700">{t("offers.counterMessage")}:</span>
                         <p className="text-gray-600 truncate">{o.message}</p>
                       </div>
                     ) : null}
@@ -841,31 +1016,96 @@ export function Offers() {
                     }}
                     className="text-xs font-semibold text-gray-600 hover:text-emerald-700 flex items-center gap-1 hover:underline cursor-pointer"
                   >
-                    View Offer Details →
+                    {t("common.details")} →
                   </button>
 
                   {/* Right Action Controls */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {isAccepted ? (
                       <Link to="/transactions">
                         <Button size="sm" variant="primary" icon={ArrowRight}>
-                          View in Transactions
+                          {t("dashboard.goToTransactions")}
                         </Button>
                       </Link>
+                    ) : effStatus === "rejected" ? (
+                      <span className="text-xs font-semibold text-gray-400 italic">
+                        {t("statuses.rejected", "Rejected")}
+                      </span>
+                    ) : effStatus === "cancelled" ? (
+                      <span className="text-xs font-semibold text-gray-400 italic">
+                        Cancelled
+                      </span>
+                    ) : isReceived ? (
+                      // RECEIVED COUNTER FROM BUYER (Farmer can Accept, Counter, or Reject)
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRejectOfferModal(o);
+                          }}
+                          className="text-red-700 border-red-200 hover:bg-red-50 text-xs"
+                        >
+                          {t("common.reject", "Reject")}
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenNegotiate(o);
+                          }}
+                          icon={MessageSquare}
+                          className="text-xs"
+                        >
+                          {t("offers.counterOffer")}
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={CheckCircle2}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmOfferModal(o);
+                          }}
+                          className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        >
+                          Confirm Deal
+                        </Button>
+                      </>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant={isNegotiating ? "primary" : "secondary"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenNegotiate(o);
-                        }}
-                        icon={MessageSquare}
-                      >
-                        {isNegotiating
-                          ? "Negotiation History / Counter"
-                          : "Counter / Negotiate"}
-                      </Button>
+                      // SENT BY FARMER (Awaiting Buyer response, Farmer can Cancel or Counter/View)
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCancelOfferModal(o);
+                          }}
+                          className="text-gray-600 border-gray-200 hover:bg-gray-100 text-xs"
+                        >
+                          Cancel Offer
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant={isNegotiating ? "primary" : "secondary"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenNegotiate(o);
+                          }}
+                          icon={MessageSquare}
+                          className="text-xs"
+                        >
+                          {isNegotiating
+                            ? t("offers.viewNegotiation")
+                            : t("offers.counterOffer")}
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -895,11 +1135,11 @@ export function Offers() {
         <Modal
           isOpen={Boolean(selectedOfferForDetail)}
           onClose={() => setSelectedOfferForDetail(null)}
-          title={`${selectedOfferForDetail.crop_name} — Offer & Consignment Details`}
-          subtitle={`Offer ID #KS-OFFER-${selectedOfferForDetail.id} • ${
+          title={`${translateCrop(selectedOfferForDetail.crop_name, t)} — ${t("common.details")}`}
+          subtitle={`#KS-OFFER-${selectedOfferForDetail.id} • ${
             getOfferDirection(selectedOfferForDetail) === "received"
-              ? "Received from Buyer"
-              : "Sent by You"
+              ? t("offers.fromBuyersType")
+              : t("offers.sentByYouType")
           }`}
           maxWidth="max-w-xl"
         >
@@ -914,13 +1154,13 @@ export function Offers() {
                 />
                 <div className="min-w-0">
                   <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">
-                    Commodity Specification
+                    {t("market.commodity")}
                   </span>
                   <h3 className="font-extrabold text-gray-900 text-lg sm:text-xl truncate">
-                    {selectedOfferForDetail.crop_name}
+                    {translateCrop(selectedOfferForDetail.crop_name, t)}
                   </h3>
                   <span className="inline-block text-xs font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded mt-0.5">
-                    {selectedOfferForDetail.quality_grade || "Grade A"}
+                    {translateGrade(selectedOfferForDetail.quality_grade, t)}
                   </span>
                 </div>
               </div>
@@ -942,28 +1182,28 @@ export function Offers() {
             {/* Commercial Terms Breakdown */}
             <div className="bg-gray-50/90 rounded-xl p-4 border border-gray-200 space-y-3 text-xs sm:text-sm">
               <h4 className="font-bold text-gray-800 uppercase tracking-wider text-xs">
-                Agreed Commercial Terms
+                {t("offers.dealAccepted")}
               </h4>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <span className="text-gray-400 block text-xs">Offered Unit Rate:</span>
+                  <span className="text-gray-400 block text-xs">{t("offers.offered_price")}:</span>
                   <span className="font-black text-emerald-700 text-lg block mt-0.5">
                     ₹{Number(selectedOfferForDetail.offer_price).toLocaleString()} /{" "}
-                    {selectedOfferForDetail.unit}
+                    {translateUnit(selectedOfferForDetail.unit, t)}
                   </span>
                 </div>
 
                 <div>
-                  <span className="text-gray-400 block text-xs">Total Supply Volume:</span>
+                  <span className="text-gray-400 block text-xs">{t("offers.counterQuantity")}:</span>
                   <span className="font-bold text-gray-900 text-lg block mt-0.5">
                     {Number(selectedOfferForDetail.quantity).toLocaleString()}{" "}
-                    {selectedOfferForDetail.unit}
+                    {translateUnit(selectedOfferForDetail.unit, t)}
                   </span>
                 </div>
 
                 <div>
-                  <span className="text-gray-400 block text-xs">Total Commercial Payout:</span>
+                  <span className="text-gray-400 block text-xs">{t("dashboard.total_value")}:</span>
                   <span className="font-extrabold text-emerald-700 text-base block mt-0.5">
                     ₹{(
                       Number(selectedOfferForDetail.offer_price) *
@@ -975,24 +1215,24 @@ export function Offers() {
                 </div>
 
                 <div>
-                  <span className="text-gray-400 block text-xs">Buyer Price Ceiling:</span>
+                  <span className="text-gray-400 block text-xs">{t("buyers.ceilingRate")}:</span>
                   <span className="font-semibold text-gray-800 text-base block mt-0.5">
                     {selectedOfferForDetail.max_price
-                      ? `₹${Number(selectedOfferForDetail.max_price).toLocaleString()} / ${selectedOfferForDetail.unit}`
-                      : "Open"}
+                      ? `₹${Number(selectedOfferForDetail.max_price).toLocaleString()} / ${translateUnit(selectedOfferForDetail.unit, t)}`
+                      : "-"}
                   </span>
                 </div>
               </div>
 
               <div className="pt-2 border-t border-gray-200/80 space-y-1.5 text-xs text-gray-600">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Target Delivery Hub:</span>
+                  <span className="text-gray-400">{t("buyers.transitCorridor")}:</span>
                   <span className="font-semibold text-gray-800">
-                    {selectedOfferForDetail.location || "Delivery Point on Record"}
+                    {selectedOfferForDetail.location || t("common.location")}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Submission Date:</span>
+                  <span className="text-gray-400">{t("common.date")}:</span>
                   <span className="font-semibold text-gray-800">
                     {selectedOfferForDetail.created_at
                       ? new Date(selectedOfferForDetail.created_at).toLocaleString()
@@ -1006,7 +1246,7 @@ export function Offers() {
             {selectedOfferForDetail.message && (
               <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-100 text-xs">
                 <span className="font-bold text-emerald-900 block mb-0.5">
-                  Proposal Message / Quality Specification:
+                  {t("offers.counterMessage")}:
                 </span>
                 <p className="text-gray-700">{selectedOfferForDetail.message}</p>
               </div>
@@ -1017,14 +1257,14 @@ export function Offers() {
               <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs space-y-2">
                 <div className="flex items-center gap-1.5 font-bold text-emerald-800">
                   <CheckCircle2 size={16} className="text-emerald-600" />
-                  <span>Deal Accepted & Confirmed</span>
+                  <span>{t("offers.dealAccepted")}</span>
                 </div>
                 <p className="text-emerald-700">
-                  This offer was successfully accepted. Consignment fulfillment, dispatch schedules, and escrow payment milestones are actively tracked in your Transactions pipeline.
+                  {t("transactions.subtitle")}
                 </p>
                 <Link to="/transactions" className="inline-block pt-1">
                   <Button size="xs" variant="primary" icon={ExternalLink}>
-                    Open Transactions Pipeline
+                    {t("dashboard.goToTransactions")}
                   </Button>
                 </Link>
               </div>
@@ -1037,7 +1277,7 @@ export function Offers() {
                 size="sm"
                 onClick={() => setSelectedOfferForDetail(null)}
               >
-                Close
+                {t("common.close")}
               </Button>
 
               <Button
@@ -1050,7 +1290,7 @@ export function Offers() {
                   handleOpenNegotiate(target);
                 }}
               >
-                Open Negotiation History
+                {t("offers.viewNegotiation")}
               </Button>
             </div>
           </div>
@@ -1062,8 +1302,8 @@ export function Offers() {
         <Modal
           isOpen={!!activeOffer}
           onClose={() => setActiveOffer(null)}
-          title={`Negotiation Thread: #KS-OFFER-${activeOffer.id}`}
-          subtitle={`Counterparty: ${activeOffer.buyer_name || "Buyer"} • ${activeOffer.crop_name}`}
+          title={`${t("offers.negotiationHistory")}: #KS-OFFER-${activeOffer.id}`}
+          subtitle={`${activeOffer.buyer_name || t("common.buyer")} • ${translateCrop(activeOffer.crop_name, t)}`}
         >
           <div className="space-y-4">
             {/* Commodity Summary Card */}
@@ -1075,13 +1315,13 @@ export function Offers() {
               />
               <div className="min-w-0">
                 <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">
-                  Procurement Commodity
+                  {t("market.commodity")}
                 </span>
                 <p className="font-bold text-gray-900 text-sm truncate">
-                  {activeOffer.crop_name}
+                  {translateCrop(activeOffer.crop_name, t)}
                 </p>
                 <span className="text-xs text-emerald-700 font-semibold">
-                  Active Rate: ₹{activeOffer.latest_counter_price || activeOffer.offer_price}/{activeOffer.unit} • Qty: {activeOffer.latest_counter_quantity || activeOffer.quantity} {activeOffer.unit}
+                  {t("offers.offered_price")}: ₹{activeOffer.latest_counter_price || activeOffer.offer_price}/{translateUnit(activeOffer.unit, t)} • {t("common.quantity")}: {activeOffer.latest_counter_quantity || activeOffer.quantity} {translateUnit(activeOffer.unit, t)}
                 </span>
               </div>
             </div>
@@ -1090,11 +1330,11 @@ export function Offers() {
             <div className="max-h-60 overflow-y-auto space-y-3 p-1">
               {loadingNegotiations ? (
                 <div className="py-4">
-                  <LoadingState message="Fetching negotiation messages..." />
+                  <LoadingState message={t("common.loading")} />
                 </div>
               ) : negotiations.length === 0 ? (
                 <div className="p-4 bg-gray-50 rounded-xl text-center text-xs text-gray-500">
-                  No counter-offers exchanged yet. Initial proposal of ₹{activeOffer.offer_price} ({activeOffer.quantity} {activeOffer.unit}) is currently pending review.
+                  {t("offers.waitingBuyer")}
                 </div>
               ) : (
                 negotiations.map((n) => (
@@ -1115,8 +1355,8 @@ export function Offers() {
                         }
                       >
                         {n.sender_role === "farmer"
-                          ? "🌾 You (Farmer)"
-                          : `🏢 ${activeOffer.buyer_name || "Buyer"}`}
+                          ? `🌾 ${t("common.farmer")}`
+                          : `🏢 ${activeOffer.buyer_name || t("common.buyer")}`}
                       </span>
                       <span className="text-[11px] text-gray-500">
                         {n.created_at
@@ -1129,7 +1369,7 @@ export function Offers() {
                     </div>
 
                     <div className="font-bold text-gray-900 mb-1">
-                      Proposed: ₹{n.price} / {activeOffer.unit || "unit"} • Volume: {n.quantity} {activeOffer.unit}
+                      {t("offers.offered_price")}: ₹{n.price} / {translateUnit(activeOffer.unit, t)} • {t("common.quantity")}: {n.quantity} {translateUnit(activeOffer.unit, t)}
                     </div>
 
                     {n.message && <p className="text-gray-700">{n.message}</p>}
@@ -1138,6 +1378,27 @@ export function Offers() {
               )}
             </div>
 
+            {/* If buyer countered, allow Farmer to immediately accept */}
+            {activeOffer.status === "pending" && getOfferDirection(activeOffer) === "received" && (
+              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-between gap-3 flex-wrap">
+                <div className="text-xs">
+                  <span className="font-bold text-emerald-900 block">Buyer Counter-Offer</span>
+                  <p className="text-emerald-700">
+                    Accept ₹{activeOffer.latest_counter_price || activeOffer.offer_price} / {translateUnit(activeOffer.unit, t)} ({activeOffer.latest_counter_quantity || activeOffer.quantity} {translateUnit(activeOffer.unit, t)}) to confirm deal now.
+                  </p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="primary"
+                  icon={CheckCircle2}
+                  onClick={() => setConfirmOfferModal(activeOffer)}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Confirm Deal
+                </Button>
+              </div>
+            )}
+
             {/* Counter-Offer Form (Available when pending/negotiating) */}
             {activeOffer.status === "pending" && (
               <form
@@ -1145,7 +1406,7 @@ export function Offers() {
                 className="pt-3 border-t border-gray-200 space-y-3"
               >
                 <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                  Send Counter Proposal
+                  {t("offers.submitCounter")}
                 </h4>
 
                 {counterError && (
@@ -1157,7 +1418,7 @@ export function Offers() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <Input
-                    label={`Counter Price (₹)`}
+                    label={`${t("offers.yourCounterRate")} (₹)`}
                     type="number"
                     required
                     value={counterPrice}
@@ -1165,7 +1426,7 @@ export function Offers() {
                   />
 
                   <Input
-                    label={`Quantity (${activeOffer.unit})`}
+                    label={`${t("offers.counterQuantity")} (${translateUnit(activeOffer.unit, t)})`}
                     type="number"
                     required
                     value={counterQuantity}
@@ -1175,8 +1436,8 @@ export function Offers() {
 
                 <div>
                   <Input
-                    label="Message to Buyer"
-                    placeholder="e.g. Can adjust to ₹28/kg for immediate lifting..."
+                    label={t("offers.counterMessage")}
+                    placeholder={t("offers.counterPlaceholder")}
                     value={counterMessage}
                     onChange={(e) => setCounterMessage(e.target.value)}
                   />
@@ -1188,7 +1449,7 @@ export function Offers() {
                     type="button"
                     onClick={() => setActiveOffer(null)}
                   >
-                    Close
+                    {t("common.close")}
                   </Button>
                   <Button
                     type="submit"
@@ -1196,7 +1457,7 @@ export function Offers() {
                     loading={submittingCounter}
                     icon={Send}
                   >
-                    Send Counter-Offer
+                    {t("offers.submitCounter")}
                   </Button>
                 </div>
               </form>
@@ -1204,6 +1465,225 @@ export function Offers() {
           </div>
         </Modal>
       )}
+
+      {/* MODAL 4: CONFIRM DEAL MODAL (Farmer accepts buyer's counter) */}
+      {confirmOfferModal && (
+        <Modal
+          isOpen={Boolean(confirmOfferModal)}
+          onClose={() => setConfirmOfferModal(null)}
+          title="Confirm Deal & Accept Buyer Offer"
+          subtitle={`#KS-OFFER-${confirmOfferModal.id} • ${translateCrop(
+            confirmOfferModal.crop_name,
+            t
+          )}`}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
+              <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
+                <CheckCircle2 size={18} className="text-emerald-600" />
+                <span>Agreed Commercial Terms</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-emerald-700 block">Buyer Name:</span>
+                  <span className="font-bold text-gray-900 text-sm">
+                    {confirmOfferModal.buyer_name}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-emerald-700 block">Commodity:</span>
+                  <span className="font-bold text-gray-900 text-sm">
+                    {translateCrop(confirmOfferModal.crop_name, t)} ({translateGrade(confirmOfferModal.quality_grade, t)})
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-emerald-700 block">Agreed Rate:</span>
+                  <span className="font-extrabold text-emerald-800 text-base">
+                    ₹{confirmOfferModal.latest_counter_price || confirmOfferModal.offer_price} / {translateUnit(confirmOfferModal.unit, t)}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-emerald-700 block">Agreed Quantity:</span>
+                  <span className="font-bold text-gray-900 text-base">
+                    {confirmOfferModal.latest_counter_quantity || confirmOfferModal.quantity} {translateUnit(confirmOfferModal.unit, t)}
+                  </span>
+                </div>
+
+                <div className="col-span-2 pt-2 border-t border-emerald-200 flex items-center justify-between">
+                  <span className="text-emerald-900 font-bold">Total Contract Value:</span>
+                  <span className="font-black text-emerald-800 text-lg">
+                    ₹{(
+                      Number(confirmOfferModal.latest_counter_price || confirmOfferModal.offer_price) *
+                      (confirmOfferModal.unit === "quintal"
+                        ? Number(confirmOfferModal.latest_counter_quantity || confirmOfferModal.quantity)
+                        : Number(confirmOfferModal.latest_counter_quantity || confirmOfferModal.quantity) / 100)
+                    ).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-gray-500 leading-relaxed">
+              By confirming, this deal will be formalized and moved to active Transactions with an official contract.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button
+                variant="outline"
+                onClick={() => setConfirmOfferModal(null)}
+                disabled={confirmingOffer}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                variant="primary"
+                icon={CheckCircle2}
+                loading={confirmingOffer}
+                onClick={handleConfirmDealSubmit}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                Confirm & Formalize Deal
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL 5: DEAL CONFIRMED SUCCESS DIALOG */}
+      {dealSuccessResult && (
+        <Modal
+          isOpen={Boolean(dealSuccessResult)}
+          onClose={() => setDealSuccessResult(null)}
+          title="Deal Confirmed Successfully!"
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4 text-center py-2">
+            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+              <CheckCircle2 size={32} />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-bold text-gray-900">
+                Contract Created #{dealSuccessResult.contractId}
+              </h3>
+              <p className="text-xs text-gray-500 mt-1">
+                Your deal for {translateCrop(dealSuccessResult.crop, t)} with {dealSuccessResult.buyer} is now confirmed.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDealSuccessResult(null)}
+              >
+                Stay Here
+              </Button>
+
+              <Link to="/transactions">
+                <Button size="sm" variant="primary" icon={ArrowRight}>
+                  {t("dashboard.goToTransactions")}
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL 6: REJECT OFFER CONFIRMATION */}
+      {rejectOfferModal && (
+        <Modal
+          isOpen={Boolean(rejectOfferModal)}
+          onClose={() => setRejectOfferModal(null)}
+          title="Reject Buyer Counter-Offer"
+          subtitle={`#KS-OFFER-${rejectOfferModal.id}`}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700">
+              Are you sure you want to reject this counter-offer from{" "}
+              <strong>{rejectOfferModal.buyer_name}</strong> for{" "}
+              <strong>{translateCrop(rejectOfferModal.crop_name, t)}</strong>?
+            </p>
+            <p className="text-xs text-gray-500">
+              This will decline the proposal and end the current negotiation.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button
+                variant="outline"
+                onClick={() => setRejectOfferModal(null)}
+                disabled={rejectingOffer}
+              >
+                Back
+              </Button>
+              <Button
+                variant="primary"
+                loading={rejectingOffer}
+                onClick={handleRejectDealSubmit}
+                className="bg-red-600 hover:bg-red-700 text-white"
+              >
+                Confirm Rejection
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL 7: CANCEL OFFER CONFIRMATION */}
+      {cancelOfferModal && (
+        <Modal
+          isOpen={Boolean(cancelOfferModal)}
+          onClose={() => setCancelOfferModal(null)}
+          title="Cancel Offer"
+          subtitle={`#KS-OFFER-${cancelOfferModal.id}`}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700">
+              Are you sure you want to cancel your offer for{" "}
+              <strong>{translateCrop(cancelOfferModal.crop_name, t)}</strong>?
+            </p>
+            <p className="text-xs text-gray-500">
+              This will withdraw your proposal from the buyer.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <Button
+                variant="outline"
+                onClick={() => setCancelOfferModal(null)}
+                disabled={cancellingOffer}
+              >
+                Back
+              </Button>
+              <Button
+                variant="primary"
+                loading={cancellingOffer}
+                onClick={handleCancelOfferSubmit}
+                className="bg-gray-800 hover:bg-gray-900 text-white"
+              >
+                Confirm Cancellation
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MSP Protection Alert Modal */}
+      <MspAlertModal
+        isOpen={mspAlertModal.isOpen}
+        onClose={() => setMspAlertModal((prev) => ({ ...prev, isOpen: false }))}
+        onProceed={mspAlertModal.onProceed}
+        mspData={mspAlertModal.mspData}
+        actionType={mspAlertModal.actionType}
+        isSubmitting={submittingCounter || confirmingOffer}
+      />
     </div>
   );
 }

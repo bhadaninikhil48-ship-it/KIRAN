@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Sprout } from "lucide-react";
 import { getCropImage } from "../../utils/cropImageMap";
+import { translateCrop } from "../../utils/translationHelpers";
 
 /**
  * CropImage Component
@@ -29,10 +31,9 @@ export function CropImage({
   alt,
   showCategoryBadge = false,
 }) {
-  const [hasError, setHasError] = useState(false);
+  const [failedUrl, setFailedUrl] = useState(null);
 
-  const effectiveCrop = cropName || crop || "Wheat";
-  const cropData = getCropImage(effectiveCrop);
+  const effectiveCrop = (cropName || crop || "").trim();
 
   // Sizing definitions mapped to Tailwind classes
   const sizeClasses = {
@@ -55,6 +56,19 @@ export function CropImage({
     square: "rounded-lg",
   }[shape] || "rounded-xl";
 
+  if (!effectiveCrop) {
+    return (
+      <div
+        className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border border-gray-200/90 shadow-2xs select-none bg-gray-100 text-gray-400 ${sizeClasses} ${shapeClasses} ${className}`}
+        aria-label="No crop selected"
+      >
+        <Sprout size={size === "xs" ? 12 : size === "sm" ? 16 : size === "preview" ? 36 : 22} className="text-gray-400" />
+      </div>
+    );
+  }
+
+  const cropData = getCropImage(effectiveCrop);
+
   // Category-based emergency fallback colors
   const categoryBg = {
     Cereals: "bg-amber-100 text-amber-800 border-amber-200",
@@ -70,19 +84,21 @@ export function CropImage({
     Fodder: "bg-emerald-100 text-emerald-800 border-emerald-200",
   }[cropData.category] || "bg-emerald-100 text-emerald-800 border-emerald-200";
 
-  const displayAlt = alt || cropData.alt || `${crop} natural produce photograph`;
+  const localizedCrop = translateCrop(crop);
+  const displayAlt = alt || cropData.alt || `${localizedCrop} natural produce photograph`;
+  const hasError = Boolean(cropData.url && failedUrl === cropData.url);
 
   return (
     <div
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border border-gray-200/90 shadow-2xs select-none bg-gray-50 ${sizeClasses} ${shapeClasses} ${className}`}
-      title={crop}
+      title={localizedCrop}
     >
       {!hasError && cropData.url ? (
         <img
           src={cropData.url}
           alt={displayAlt}
           loading="lazy"
-          onError={() => setHasError(true)}
+          onError={() => setFailedUrl(cropData.url)}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 hover:scale-105"
         />
       ) : (

@@ -22,36 +22,38 @@ import { NavLink, useLocation } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 
 const farmerNavItems = [
-  { to: "/", key: "Dashboard", label: "Farmer Dashboard", icon: LayoutDashboard },
+  { to: "/", key: "Farmer Dashboard", label: "Farmer Dashboard", icon: LayoutDashboard },
   { to: "/sell", key: "Sell Produce", label: "Sell Produce", icon: ShoppingBasket },
   { to: "/markets", key: "Market Intelligence", label: "Market Intelligence", icon: Store },
   { to: "/opportunities", key: "Best Opportunities", label: "Best Opportunities", icon: TrendingUp },
   { to: "/buyers", key: "Find Buyers", label: "Find Buyers", icon: Users },
   { to: "/offers", key: "My Offers", label: "My Offers", icon: FileText },
   { to: "/transactions", key: "Transactions", label: "Transactions", icon: ReceiptText },
-  { to: "/profile", key: "Profile", label: "Farmer Profile", icon: User },
+  { to: "/profile", key: "Farmer Profile", label: "Farmer Profile", icon: User },
   { to: "/support", key: "Trust & Support", label: "Trust & Support", icon: ShieldCheck },
 ];
 
 const buyerNavItems = [
-  { to: "/buyer/dashboard", key: "Dashboard", label: "Buyer Dashboard", icon: LayoutDashboard },
+  { to: "/buyer/dashboard", key: "Buyer Dashboard", label: "Buyer Dashboard", icon: LayoutDashboard },
   { to: "/buyer/requirements", key: "Requirements", label: "Requirements", icon: ShoppingBasket },
-  { to: "/buyer/offers", key: "Offers", label: "Received Offers", icon: FileText },
+  { to: "/buyer/offers", key: "Find Seller", label: "Find Seller", icon: Users },
+  { to: "/buyer/my-offers", key: "My Offers", label: "My Offers", icon: FileText },
   { to: "/buyer/contracts", key: "Contracts", label: "Contracts", icon: ReceiptText },
-  { to: "/markets", key: "Market Intelligence", label: "Market Prices", icon: Store },
-  { to: "/profile", key: "Profile", label: "Buyer Profile", icon: User },
+  { to: "/buyer/transactions", key: "Transactions", label: "Transactions", icon: ReceiptText },
+  { to: "/markets", key: "Market Prices", label: "Market Prices", icon: Store },
+  { to: "/profile", key: "Buyer Profile", label: "Buyer Profile", icon: User },
   { to: "/support", key: "Trust & Support", label: "Trust & Support", icon: ShieldCheck },
 ];
 
 const fpoNavItems = [
-  { to: "/fpo/dashboard", key: "Dashboard", label: "FPO Dashboard", icon: LayoutDashboard },
+  { to: "/fpo/dashboard", key: "FPO Dashboard", label: "FPO Dashboard", icon: LayoutDashboard },
   { to: "/fpo/members", key: "Members", label: "Member Farmers", icon: Users },
   { to: "/fpo/lots", key: "Lots", label: "Aggregated Lots", icon: Boxes },
   { to: "/fpo/marketplace", key: "Marketplace", label: "Buyer Demands", icon: ShoppingBasket },
   { to: "/fpo/offers", key: "Offers", label: "Submitted Bids", icon: FileText },
   { to: "/fpo/contracts", key: "Contracts", label: "Contracts", icon: ReceiptText },
-  { to: "/markets", key: "Market Intelligence", label: "Market Prices", icon: Store },
-  { to: "/fpo/profile", key: "Profile", label: "FPO Profile", icon: Building2 },
+  { to: "/markets", key: "Market Prices", label: "Market Prices", icon: Store },
+  { to: "/fpo/profile", key: "FPO Profile", label: "FPO Profile", icon: Building2 },
   { to: "/support", key: "Trust & Support", label: "Trust & Support", icon: ShieldCheck },
 ];
 
@@ -149,7 +151,7 @@ useEffect(() => {
                 KIRAN
               </span>
               <p className="text-[11px] text-gray-500 font-medium whitespace-nowrap">
-                Agri-Market Intelligence
+                {t("sidebar.subtitle", "Agri-Market Intelligence")}
               </p>
             </div>
           </div>
@@ -176,17 +178,18 @@ useEffect(() => {
               isCollapsed ? "lg:hidden" : ""
             }`}
           >
-            Platform Menu
+            {t("sidebar.platform_menu", "Platform Menu")}
           </div>
 
           {navItems.map((item) => {
             const Icon = item.icon;
+            const translatedLabel = t(`nav.${item.key}`, item.label);
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.to === "/"}
-                title={isCollapsed ? (t(`nav.${item.key}`) !== `nav.${item.key}` ? t(`nav.${item.key}`) : item.label) : undefined}
+                title={isCollapsed ? translatedLabel : undefined}
                 className={({ isActive }) =>
                   `flex items-center rounded-xl text-sm font-medium transition-colors duration-150 ${
                     isCollapsed
@@ -212,7 +215,7 @@ useEffect(() => {
                     <span
                       className={`truncate ${isCollapsed ? "lg:hidden" : ""}`}
                     >
-                      {t(`nav.${item.key}`) !== `nav.${item.key}` ? t(`nav.${item.key}`) : item.label}
+                      {translatedLabel}
                     </span>
                     {isActive && (
                       <span
@@ -234,8 +237,8 @@ useEffect(() => {
             <div className="hidden lg:flex justify-center">
               <a
                 href="tel:18001801551"
-                title="Kisan Helpdesk: 1800-180-1551"
-                aria-label="Kisan Helpdesk"
+                title={`${t("sidebar.helpdesk_title", "Kisan Helpdesk 24x7")}: 1800-180-1551`}
+                aria-label={t("sidebar.helpdesk_title", "Kisan Helpdesk 24x7")}
                 className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center hover:bg-emerald-100 transition-colors"
               >
                 <Headphones size={18} />
@@ -250,10 +253,10 @@ useEffect(() => {
           >
             <div className="flex items-center gap-2 mb-1 text-emerald-800 font-semibold text-xs">
               <Headphones size={15} />
-              <span>Kisan Helpdesk 24x7</span>
+              <span>{t("sidebar.helpdesk_title", "Kisan Helpdesk 24x7")}</span>
             </div>
             <p className="text-[11px] text-gray-500 leading-tight mb-2">
-              Toll-free price dispute & mandi advisory
+              {t("sidebar.helpdesk_desc", "Toll-free price dispute & mandi advisory")}
             </p>
             <a
               href="tel:18001801551"

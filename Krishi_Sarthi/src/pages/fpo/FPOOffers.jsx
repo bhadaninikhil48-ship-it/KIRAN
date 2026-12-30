@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -24,8 +25,15 @@ import {
   User,
   Building,
 } from "lucide-react";
+import {
+  translateCrop,
+  translateGrade,
+  translateUnit,
+  translateStatus,
+} from "../../utils/translationHelpers";
 
 export function FPOOffers() {
+  const { t } = useTranslation();
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -40,17 +48,17 @@ export function FPOOffers() {
   const [submittingCounter, setSubmittingCounter] = useState(false);
   const [negotiationError, setNegotiationError] = useState(null);
 
-  const loadOffers = async () => {
+  const loadOffers = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await api.get("/api/fpo/marketplace/offers");
       setOffers(res.offers || []);
     } catch (err) {
       console.error("Error loading FPO offers:", err);
-      setError(err.message || "Failed to load submitted offers.");
+      setError(err.message || t("common.loading"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -106,7 +114,6 @@ export function FPOOffers() {
         message: counterNote ? counterNote.trim() : null,
       });
 
-      // Reload thread
       const res = await api.get(`/api/negotiations/${activeNegotiationOffer.id}`);
       setNegotiationHistory(res.negotiations || []);
       setCounterNote("");
@@ -125,24 +132,24 @@ export function FPOOffers() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
-              Submitted FPO Marketplace Bids
+              {t("fpo.active_bids")}
             </h1>
             <Badge variant="emerald" dot>
-              Direct Trade Offers
+              {t("fpo.active_bids")}
             </Badge>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-gray-500">
-            Track submitted bids, negotiate unit rates and volumes in real-time with institutional buyers.
+            {t("fpo.dashboard_subtitle")}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <Button size="sm" variant="outline" icon={RefreshCw} onClick={loadOffers}>
-            Refresh
+            {t("common.refresh")}
           </Button>
           <Link to="/fpo/marketplace">
             <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-              Browse More Demands
+              {t("fpo.explore_board")}
             </Button>
           </Link>
         </div>
@@ -158,7 +165,7 @@ export function FPOOffers() {
       {/* Offers Grid */}
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <LoadingState message="Loading your submitted offers..." />
+          <LoadingState message={t("common.loading")} />
         </div>
       ) : offers.length === 0 ? (
         <Card className="text-center py-16 px-6 border-dashed border-2 border-gray-200">
@@ -166,13 +173,13 @@ export function FPOOffers() {
             <div className="h-16 w-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
               <FileText size={32} />
             </div>
-            <h2 className="text-xl font-bold text-gray-900">No Offers Submitted Yet</h2>
+            <h2 className="text-xl font-bold text-gray-900">{t("common.none")}</h2>
             <p className="text-sm text-gray-500 leading-relaxed">
-              Browse open buyer requirements and submit bids linking your aggregated smallholder harvest lots.
+              {t("fpo.dashboard_subtitle")}
             </p>
             <Link to="/fpo/marketplace">
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                Find Buyer Demands
+                {t("fpo.explore_board")}
               </Button>
             </Link>
           </div>
@@ -205,15 +212,15 @@ export function FPOOffers() {
                     />
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-gray-900 text-lg">{offer.crop_name}</h3>
-                        <Badge variant="blue">{offer.quality_grade || "Grade A"}</Badge>
+                        <h3 className="font-bold text-gray-900 text-lg">{translateCrop(offer.crop_name, t)}</h3>
+                        <Badge variant="blue">{translateGrade(offer.quality_grade || "Grade A", t)}</Badge>
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        Buyer: <strong className="text-gray-800">{offer.buyer_name}</strong> • Demand #{offer.requirement_id}
+                        {t("common.buyer")}: <strong className="text-gray-800">{offer.buyer_name}</strong> • #{offer.requirement_id}
                       </p>
                       {offer.lot_number && (
                         <p className="text-[11px] text-purple-700 font-medium mt-0.5">
-                          Aggregated Lot: {offer.lot_number}
+                          {t("fpo.aggregated_lots")}: {offer.lot_number}
                         </p>
                       )}
                     </div>
@@ -232,34 +239,23 @@ export function FPOOffers() {
 
                 <div className="grid grid-cols-3 gap-3 my-4 py-3 border-t border-b border-gray-100 text-xs">
                   <div>
-                    <span className="text-gray-400 block">Offered Rate</span>
+                    <span className="text-gray-400 block">{t("common.rate")}</span>
                     <span className="text-base font-bold text-gray-900">
-                      ₹{Number(offer.offer_price).toLocaleString()} / {offer.unit}
-                    </span>
-                    {offer.max_price && (
-                      <span className="text-[10px] text-gray-500 block">
-                        Buyer Max: ₹{offer.max_price}
-                      </span>
-                    )}
-                  </div>
-
-                  <div>
-                    <span className="text-gray-400 block">Consignment Volume</span>
-                    <span className="text-base font-bold text-gray-900">
-                      {Number(offer.quantity).toLocaleString()} {offer.unit}
-                    </span>
-                    <span className="text-[10px] text-gray-500 block">
-                      Target Lot: {offer.lot_number || "FPO Pool"}
+                      ₹{Number(offer.offer_price).toLocaleString()} / {translateUnit(offer.unit, t)}
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-gray-400 block">Total Est. Value</span>
+                    <span className="text-gray-400 block">{t("common.quantity")}</span>
+                    <span className="text-base font-bold text-gray-900">
+                      {Number(offer.quantity).toLocaleString()} {translateUnit(offer.unit, t)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-gray-400 block">{t("common.total")}</span>
                     <span className="text-base font-bold text-emerald-700">
                       ₹{totalEstimated.toLocaleString()}
-                    </span>
-                    <span className="text-[10px] text-gray-400 block">
-                      {new Date(offer.created_at).toLocaleDateString()}
                     </span>
                   </div>
                 </div>
@@ -271,7 +267,7 @@ export function FPOOffers() {
                 )}
 
                 <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                  <span className="text-gray-400">Offer #{offer.id}</span>
+                  <span className="text-gray-400">#{offer.id}</span>
                   <div className="flex items-center gap-2">
                     <Button
                       size="xs"
@@ -279,13 +275,13 @@ export function FPOOffers() {
                       icon={MessageSquare}
                       onClick={() => handleOpenNegotiation(offer)}
                     >
-                      {isPending ? "Negotiate Terms" : "View Negotiations"}
+                      {isPending ? t("offers.counter_offer") : t("common.details")}
                     </Button>
 
                     {isAccepted && (
                       <Link to="/fpo/contracts">
                         <Button size="xs" className="bg-emerald-600 hover:bg-emerald-700 text-white" icon={ReceiptText}>
-                          View Legal Contract
+                          {t("fpo.view_contracts")}
                         </Button>
                       </Link>
                     )}
@@ -302,7 +298,7 @@ export function FPOOffers() {
         <Modal
           isOpen={true}
           onClose={() => setActiveNegotiationOffer(null)}
-          title={`Negotiation Thread: Offer #${activeNegotiationOffer.id} (${activeNegotiationOffer.crop_name})`}
+          title={`#${activeNegotiationOffer.id} (${translateCrop(activeNegotiationOffer.crop_name, t)})`}
         >
           <div className="space-y-4">
             {negotiationError && (
@@ -315,81 +311,27 @@ export function FPOOffers() {
             {/* Original Submission Card */}
             <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs">
               <span className="font-semibold text-gray-500 uppercase tracking-wider text-[10px] block mb-1">
-                Original FPO Submission
+                {t("fpo.active_bids")}
               </span>
               <div className="flex justify-between items-center text-gray-800">
                 <span>
-                  Rate: <strong>₹{activeNegotiationOffer.offer_price} / {activeNegotiationOffer.unit}</strong>
+                  {t("common.rate")}: <strong>₹{activeNegotiationOffer.offer_price} / {translateUnit(activeNegotiationOffer.unit, t)}</strong>
                 </span>
                 <span>
-                  Volume: <strong>{activeNegotiationOffer.quantity} {activeNegotiationOffer.unit}</strong>
+                  {t("common.quantity")}: <strong>{activeNegotiationOffer.quantity} {translateUnit(activeNegotiationOffer.unit, t)}</strong>
                 </span>
                 <span>
-                  Buyer: <strong>{activeNegotiationOffer.buyer_name}</strong>
+                  {t("common.buyer")}: <strong>{activeNegotiationOffer.buyer_name}</strong>
                 </span>
               </div>
-            </div>
-
-            {/* Thread Messages */}
-            <div className="space-y-3">
-              <h4 className="font-bold text-gray-900 text-xs uppercase tracking-wider text-gray-500">
-                Negotiation Exchange History
-              </h4>
-
-              {loadingNegotiations ? (
-                <div className="py-6 text-center text-xs text-gray-500">Loading message thread...</div>
-              ) : negotiationHistory.length === 0 ? (
-                <div className="py-4 text-center text-xs text-gray-400 border border-dashed rounded-lg">
-                  No counter-offers exchanged yet. Original offer terms stand as the active proposal.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  {negotiationHistory.map((neg, idx) => {
-                    const isFpoSender = neg.sender_role === "fpo";
-                    const isBuyerSender = neg.sender_role === "buyer";
-
-                    return (
-                      <div
-                        key={neg.id || idx}
-                        className={`p-3 rounded-xl border text-xs ${
-                          isFpoSender
-                            ? "bg-emerald-50/70 border-emerald-200 ml-4"
-                            : "bg-blue-50/70 border-blue-200 mr-4"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className={`font-bold flex items-center gap-1 ${isFpoSender ? "text-emerald-800" : "text-blue-800"}`}>
-                            {isFpoSender ? <Building size={12} /> : <User size={12} />}
-                            {isFpoSender ? "FPO Collective Counter" : "Buyer Enterprise Counter"}
-                          </span>
-                          <span className="text-[10px] text-gray-400">
-                            {new Date(neg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                          </span>
-                        </div>
-
-                        <div className="flex justify-between items-center my-1 font-semibold text-gray-900">
-                          <span>Proposed Rate: ₹{neg.price} / {activeNegotiationOffer.unit}</span>
-                          <span>Proposed Volume: {neg.quantity} {activeNegotiationOffer.unit}</span>
-                        </div>
-
-                        {neg.message && (
-                          <p className="text-gray-600 mt-1 italic">&ldquo;{neg.message}&rdquo;</p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
 
             {/* Counter-Offer Form (only if offer is pending) */}
             {activeNegotiationOffer.status === "pending" ? (
               <form onSubmit={handleSendCounter} className="space-y-3 pt-3 border-t border-gray-100">
-                <h4 className="font-bold text-gray-900 text-xs">Send FPO Counter Proposal</h4>
-
                 <div className="grid grid-cols-2 gap-3">
                   <Input
-                    label={`Counter Rate (₹ / ${activeNegotiationOffer.unit}) *`}
+                    label={`${t("common.rate")} (₹ / ${translateUnit(activeNegotiationOffer.unit, t)}) *`}
                     type="number"
                     step="0.01"
                     value={counterPrice}
@@ -398,7 +340,7 @@ export function FPOOffers() {
                   />
 
                   <Input
-                    label={`Counter Volume (${activeNegotiationOffer.unit}) *`}
+                    label={`${t("common.quantity")} (${translateUnit(activeNegotiationOffer.unit, t)}) *`}
                     type="number"
                     step="0.01"
                     value={counterQuantity}
@@ -408,7 +350,7 @@ export function FPOOffers() {
                 </div>
 
                 <Input
-                  label="Negotiation Message / Delivery Note"
+                  label={t("common.details")}
                   placeholder="e.g. Can do ₹118 if delivery date extended to 28th."
                   value={counterNote}
                   onChange={(e) => setCounterNote(e.target.value)}
@@ -416,7 +358,7 @@ export function FPOOffers() {
 
                 <div className="flex justify-end gap-2 pt-2">
                   <Button variant="outline" size="sm" type="button" onClick={() => setActiveNegotiationOffer(null)}>
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   <Button
                     size="sm"
@@ -425,13 +367,13 @@ export function FPOOffers() {
                     disabled={submittingCounter}
                     icon={Send}
                   >
-                    {submittingCounter ? "Sending..." : "Submit Counter Proposal"}
+                    {submittingCounter ? t("common.loading") : t("common.confirm")}
                   </Button>
                 </div>
               </form>
             ) : (
               <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-500 text-center">
-                This offer has already been <strong>{activeNegotiationOffer.status}</strong>. Negotiations are closed.
+                {translateStatus(activeNegotiationOffer.status, t)}
               </div>
             )}
           </div>
