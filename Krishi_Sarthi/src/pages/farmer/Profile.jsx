@@ -207,6 +207,10 @@ export function Profile() {
         const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.88);
         setAvatar(compressedDataUrl);
         updateUser({ avatar: compressedDataUrl });
+        api.put("/api/auth/profile", { avatar: compressedDataUrl }).catch((err) => {
+          console.error("Failed to persist avatar to server:", err);
+          setErrorMessage("Photo applied locally, but failed to sync to server.");
+        });
         setSuccessMessage("Profile photo uploaded and updated successfully!");
         setErrorMessage("");
       };
@@ -218,6 +222,9 @@ export function Profile() {
   const handleRemoveAvatar = () => {
     setAvatar(null);
     updateUser({ avatar: null });
+    api.put("/api/auth/profile", { avatar: null }).catch((err) => {
+      console.error("Failed to remove avatar on server:", err);
+    });
     setSuccessMessage("Profile photo removed. Restored standard initial badge.");
     setErrorMessage("");
   };
@@ -225,6 +232,9 @@ export function Profile() {
   const handleSelectPreset = (presetSrc) => {
     setAvatar(presetSrc);
     updateUser({ avatar: presetSrc });
+    api.put("/api/auth/profile", { avatar: presetSrc }).catch((err) => {
+      console.error("Failed to persist preset avatar to server:", err);
+    });
     setSuccessMessage("Avatar preset applied!");
     setErrorMessage("");
   };
@@ -245,6 +255,12 @@ export function Profile() {
           state: formData.state,
         });
       }
+
+      // Persist name & avatar on central users table so other roles see the saved image
+      await api.put("/api/auth/profile", {
+        name: formData.name,
+        avatar: avatar !== undefined ? avatar : null,
+      });
 
       const locStr = [formData.district?.trim(), formData.state?.trim()]
         .filter(Boolean)

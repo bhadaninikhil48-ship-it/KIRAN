@@ -468,8 +468,8 @@ export function Buyers() {
   const handleOpenOffer = (buyerReq, e) => {
     if (e && e.stopPropagation) e.stopPropagation();
     setSelectedBuyer(buyerReq);
-    setOfferPrice(buyerReq.max_price || "");
-    setOfferQuantity(buyerReq.quantity || "");
+    setOfferPrice(buyerReq.max_price != null ? String(buyerReq.max_price) : "");
+    setOfferQuantity(buyerReq.quantity != null ? String(buyerReq.quantity) : "");
     setOfferMessage(`I have Grade A ${translateCrop(buyerReq.crop_name, t)} ready for prompt dispatch.`);
     setOfferError("");
     setOfferModalOpen(true);
@@ -525,10 +525,23 @@ export function Buyers() {
     e.preventDefault();
     if (!selectedBuyer) return;
 
+    const rawPrice = String(offerPrice ?? "").trim();
+    const rawQty = String(offerQuantity ?? "").trim();
+    const numPrice = Number(rawPrice);
+    const numQty = Number(rawQty);
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice <= 0) {
+      setOfferError("Please enter a valid positive offer rate.");
+      return;
+    }
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      setOfferError("Please enter a valid positive supply quantity.");
+      return;
+    }
+
     // Check MSP before submitting offer to buyer
     const check = await checkMspThreshold({
       crop: selectedBuyer.crop_name,
-      price: Number(offerPrice),
+      price: numPrice,
       unit: selectedBuyer.unit || "quintal",
       grade: selectedBuyer.quality_grade,
     });

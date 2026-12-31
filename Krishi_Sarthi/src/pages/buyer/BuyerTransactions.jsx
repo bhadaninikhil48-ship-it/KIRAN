@@ -68,6 +68,7 @@ export function BuyerTransactions() {
           variety: c.crop_name,
           qualityGrade: c.quality_grade || "Grade A",
           sellerName: c.seller_name || "Partner Farmer",
+          sellerAvatar: c.seller_avatar || null,
           sellerType: c.seller_type === "fpo" ? "FPO" : "Farmer",
           sellerLocation: `${c.seller_village ? c.seller_village + ", " : ""}${c.seller_district ? c.seller_district + ", " : ""}${c.seller_state || ""}`,
           sellerDistrict: c.seller_district || "District",
@@ -241,7 +242,7 @@ export function BuyerTransactions() {
       sellerName: tx.sellerName,
       sellerType: tx.sellerType,
       isVerified: true,
-      avatar: null,
+      avatar: tx.sellerAvatar || null,
       crop: tx.cropName,
       variety: tx.variety,
       qualityGrade: tx.qualityGrade,
@@ -629,7 +630,7 @@ export function BuyerTransactions() {
                       className="flex items-center gap-2.5 text-left group/seller cursor-pointer min-w-0"
                     >
                       <Avatar
-                        src={null}
+                        src={tx.sellerAvatar || null}
                         name={tx.sellerName}
                         role={isFpo ? "fpo" : "farmer"}
                         size="sm"

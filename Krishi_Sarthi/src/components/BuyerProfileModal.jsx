@@ -47,15 +47,10 @@ export function resolveBuyerProfile(req) {
     ? new Date(req.buyer_since).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
     : "KIRAN Partner";
 
-  const storedAvatar =
-    typeof window !== "undefined" && buyerId
-      ? localStorage.getItem(`kiran_avatar_${buyerId}`)
-      : null;
-
   return {
     id: buyerId,
     name: displayName,
-    avatar: req.buyer_avatar || storedAvatar || null,
+    avatar: req.buyer_avatar || null,
     rating: req.rating || 4.8,
     reviewsCount: req.reviewsCount || 12,
     since: displaySince,

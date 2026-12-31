@@ -292,7 +292,19 @@ export function BuyerRequirements() {
   // Handle Post New Requirement directly to Backend DB
   const handlePostSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.crop_name.trim() || !formData.quantity) return;
+    const rawQty = String(formData.quantity ?? "").trim();
+    const numQty = Number(rawQty);
+    if (!formData.crop_name.trim() || rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      alert(t("buyer_requirements.invalidQuantity", "Please enter a valid positive quantity."));
+      return;
+    }
+
+    const rawTargetPrice = String(formData.target_price ?? "").trim();
+    const parsedTargetPrice = rawTargetPrice !== "" ? Number(rawTargetPrice) : null;
+    if (rawTargetPrice !== "" && (!Number.isFinite(parsedTargetPrice) || parsedTargetPrice < 0)) {
+      alert(t("buyer_requirements.invalidPrice", "Please enter a valid target price."));
+      return;
+    }
 
     const todayIST = getTodayIST();
     if (!formData.required_by) {
@@ -308,10 +320,10 @@ export function BuyerRequirements() {
       setPosting(true);
       const payload = {
         crop_name: formData.crop_name.trim(),
-        quantity: Number(formData.quantity),
+        quantity: numQty,
         unit: formData.unit || "quintal",
         quality_grade: formData.quality_grade || "Grade A",
-        max_price: formData.target_price ? Number(formData.target_price) : null,
+        max_price: parsedTargetPrice,
         delivery_location: formData.delivery_location || null,
         location: formData.delivery_location || null,
         required_by: formData.required_by,

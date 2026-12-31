@@ -46,6 +46,7 @@ export const getBuyerContracts = async (req, res) => {
                 c.cancelled_at,
                 c.created_at,
                 COALESCE(u.name, fp.fpo_name) AS seller_name,
+                COALESCE(u.avatar, fpo_users.avatar) AS seller_avatar,
                 u.email AS seller_email,
                 f.phone AS farmer_phone,
                 f.village AS seller_village,
@@ -59,6 +60,7 @@ export const getBuyerContracts = async (req, res) => {
              LEFT JOIN farmer_profiles f ON c.farmer_id = f.id
              LEFT JOIN users u ON f.user_id = u.id
              LEFT JOIN fpo_profiles fp ON c.fpo_id = fp.id
+             LEFT JOIN users fpo_users ON fp.user_id = fpo_users.id
              LEFT JOIN fpo_lots fl ON c.fpo_lot_id = fl.id
              WHERE c.buyer_id = ?
              ORDER BY c.created_at DESC`,
@@ -104,7 +106,8 @@ export const getFarmerContracts = async (req, res) => {
                 contracts.cancelled_at,
                 contracts.created_at,
                 users.name AS buyer_name,
-                users.email AS buyer_email
+                users.email AS buyer_email,
+                users.avatar AS buyer_avatar
              FROM contracts
              INNER JOIN users
                 ON contracts.buyer_id = users.id
@@ -170,6 +173,7 @@ export const getFpoContracts = async (req, res) => {
                 c.created_at,
                 u.name AS buyer_name,
                 u.email AS buyer_email,
+                u.avatar AS buyer_avatar,
                 fl.lot_number,
                 fl.aggregation_center,
                 br.location AS buyer_location
@@ -724,6 +728,7 @@ export const cancelContract = async (req, res) => {
              FROM contracts c
              LEFT JOIN farmer_profiles f ON c.farmer_id = f.id
              LEFT JOIN fpo_profiles fp ON c.fpo_id = fp.id
+             LEFT JOIN users fpo_users ON fp.user_id = fpo_users.id
              WHERE c.id = ?
              FOR UPDATE`,
             [contractId]
@@ -785,19 +790,23 @@ export const cancelContract = async (req, res) => {
             });
         }
 
-        // If originated from produce, lock produce row and restore stock atomically
+        // If originated from produce, lock produce row and restore stock atomically (unit-aware)
         if (contract.produce_id) {
             const [produceRows] = await connection.query(
-                `SELECT id, quantity, status FROM produce WHERE id = ? FOR UPDATE`,
+                `SELECT id, quantity, unit, status FROM produce WHERE id = ? FOR UPDATE`,
                 [contract.produce_id]
             );
             if (produceRows.length > 0) {
+                const UNIT_TO_KG = { kg: 1, quintal: 100, tonne: 1000, tonnes: 1000 };
+                const contractFactor = UNIT_TO_KG[String(contract.unit || "kg").trim().toLowerCase()] || 1;
+                const produceFactor = UNIT_TO_KG[String(produceRows[0].unit || "kg").trim().toLowerCase()] || 1;
+                const restoreQty = Number(((Number(contract.quantity) * contractFactor) / produceFactor).toFixed(2));
                 await connection.query(
                     `UPDATE produce
                      SET status = 'available',
                          quantity = quantity + ?
                      WHERE id = ?`,
-                    [contract.quantity, contract.produce_id]
+                    [restoreQty, contract.produce_id]
                 );
             }
         }
@@ -919,6 +928,7 @@ export const getContractBackupBuyers = async (req, res) => {
              FROM contracts c
              LEFT JOIN farmer_profiles f ON c.farmer_id = f.id
              LEFT JOIN fpo_profiles fp ON c.fpo_id = fp.id
+             LEFT JOIN users fpo_users ON fp.user_id = fpo_users.id
              WHERE c.id = ?`,
             [contractId]
         );
@@ -973,6 +983,7 @@ export const getContractBackupBuyers = async (req, res) => {
                 br.created_at,
                 u.name AS buyer_name,
                 u.email AS buyer_email,
+                u.avatar AS buyer_avatar,
                 u.created_at AS buyer_since,
                 u.avatar AS buyer_avatar
              FROM buyer_requirements br

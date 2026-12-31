@@ -43,6 +43,33 @@ import {
   translateUnit,
 } from "../../utils/translationHelpers";
 
+function getHarvestCutoffDateIST(maxAgeDays = 30) {
+  const todayIST = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [y, m, d] = todayIST.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - maxAgeDays)).toISOString().slice(0, 10);
+}
+
+function isHarvestDateEligible(dateStr, cutoffDate) {
+  if (!dateStr || typeof dateStr !== "string") return false;
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return false;
+  const iso = `${match[1]}-${match[2]}-${match[3]}`;
+  return iso >= cutoffDate;
+}
+
+function formatHarvestDateDisplay(dateStr) {
+  if (!dateStr) return "Unavailable";
+  const match = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "Unavailable";
+  const [, y, m, d] = match;
+  return `${d}/${m}/${y}`;
+}
+
 export function BuyerOffers() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -67,10 +94,12 @@ export function BuyerOffers() {
   const [selectedSellerType, setSelectedSellerType] = useState("all");
   const [sortBy, setSortBy] = useState("nearest"); // 'nearest', 'newest', 'lowest_price', 'highest_price'
 
-  // Modals state
+  // Deal / Send Offer Modal State
   const [selectedSellerProfile, setSelectedSellerProfile] = useState(null);
   const [selectedDealProduce, setSelectedDealProduce] = useState(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
+  const [dealError, setDealError] = useState("");
+  const [toastMsg, setToastMsg] = useState("");
 
   // Deal Form State
   const [dealForm, setDealForm] = useState({
@@ -90,13 +119,21 @@ export function BuyerOffers() {
       ]);
 
       if (sellersRes.status === "fulfilled") {
-        const data = sellersRes.value.data;
-        setSellersList(data.sellers || []);
+        // api.js returns the unwrapped JSON body directly; support legacy { data: ... } fallback defensively
+        const data =
+          sellersRes.value?.sellers !== undefined
+            ? sellersRes.value
+            : sellersRes.value?.data || {};
+        setSellersList(Array.isArray(data.sellers) ? data.sellers : []);
         setIsLocationConfigured(Boolean(data.buyer_location_configured));
       }
 
       if (reqsRes.status === "fulfilled") {
-        const reqs = reqsRes.value.data.requirements || [];
+        const data =
+          reqsRes.value?.requirements !== undefined
+            ? reqsRes.value
+            : reqsRes.value?.data || {};
+        const reqs = Array.isArray(data.requirements) ? data.requirements : [];
         setMyRequirements(reqs);
 
         // If initialCrop was set from URL, find matching requirement
@@ -164,7 +201,13 @@ export function BuyerOffers() {
 
   // Filter & Sort Engine
   const filteredSellers = useMemo(() => {
+    const harvestCutoff = getHarvestCutoffDateIST(30);
     return sellersList.filter((seller) => {
+      // 0. Defensive 30-day IST harvest-date eligibility guard (matches backend enforcement)
+      if (!isHarvestDateEligible(seller.expectedHarvestDate, harvestCutoff)) {
+        return false;
+      }
+
       // 1. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -241,40 +284,83 @@ export function BuyerOffers() {
     sortBy !== "nearest" ||
     filterByRequirement;
 
-  // Deal Modal Trigger
+  // Send Offer Modal Trigger (sends pending offer for seller consent; never creates binding contract directly)
   const handleOpenDealModal = (seller) => {
+    setDealError("");
     setSelectedDealProduce(seller);
+    const todayIST = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const rawAvail = seller.availableFrom ? String(seller.availableFrom).slice(0, 10) : "";
+    const defaultReqBy = rawAvail && rawAvail >= todayIST ? rawAvail : "";
     setDealForm({
-      quantity: String(seller.quantity),
-      agreed_price: String(seller.price || 25),
+      quantity: seller.quantity != null ? String(seller.quantity) : "",
+      agreed_price: seller.price != null ? String(seller.price) : "",
       delivery_location: "KIRAN Central Warehouse, Mahamaya, RiverView Colony",
-      required_by: seller.availableFrom ? String(seller.availableFrom).slice(0, 10) : "",
+      required_by: defaultReqBy,
     });
   };
 
-  // Submit Confirmed Deal directly to MySQL contracts table
+  // Submit Pending Offer to Farmer (POST /api/offers/buyer — requires explicit seller acceptance)
   const handleConfirmDeal = async (e) => {
     e.preventDefault();
     if (!selectedDealProduce) return;
+    setDealError("");
+
+    const rawQty = String(dealForm.quantity ?? "").trim();
+    const rawPrice = String(dealForm.agreed_price ?? "").trim();
+    const numQty = Number(rawQty);
+    const numPrice = Number(rawPrice);
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      setDealError("Please enter a valid positive offer quantity.");
+      return;
+    }
+    if (numQty > Number(selectedDealProduce.quantity) + 0.001) {
+      setDealError(`Offer quantity cannot exceed available lot (${selectedDealProduce.quantity} ${selectedDealProduce.unit}).`);
+      return;
+    }
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice <= 0) {
+      setDealError("Please enter a valid positive offer price.");
+      return;
+    }
+    if (!String(dealForm.delivery_location || "").trim()) {
+      setDealError("Please specify a delivery destination warehouse or facility.");
+      return;
+    }
 
     try {
       setDealSubmitting(true);
       const payload = {
         produce_id: selectedDealProduce.id,
-        quantity: Number(dealForm.quantity),
-        agreed_price: Number(dealForm.agreed_price),
-        delivery_location: dealForm.delivery_location || "Buyer Facility",
+        listing_id: selectedDealProduce.id,
+        quantity: numQty,
+        offer_price: numPrice,
+        price_per_quintal: numPrice,
+        delivery_location: dealForm.delivery_location.trim(),
+        delivery_destination: dealForm.delivery_location.trim(),
         required_by: dealForm.required_by || null,
-        quality_grade: selectedDealProduce.quality || "Standard",
+        required_by_date: dealForm.required_by || null,
       };
 
-      const res = await api.post("/api/contracts/confirm-deal", payload);
+      await api.post("/api/offers/buyer", payload);
+      const successText = `Offer sent to ${selectedDealProduce.sellerName} successfully (Pending Seller Approval).`;
       setSelectedDealProduce(null);
-      // Seamlessly redirect to BuyerContracts page to view the confirmed contract
-      navigate("/buyer/contracts");
+      setDealError("");
+      setToastMsg(successText);
+      // Navigate to buyer's Sent Offers tab so status "Pending Seller Approval" is immediately visible
+      navigate("/buyer/my-offers?tab=sent", {
+        state: { toast: successText },
+      });
     } catch (err) {
-      console.error("Error confirming deal:", err);
-      alert(err.response?.data?.message || "Failed to confirm deal. Please check stock availability.");
+      console.error("Error sending offer:", err);
+      setDealError(
+        err?.message ||
+          err?.response?.data?.message ||
+          "Failed to send offer. Please check stock availability and try again."
+      );
     } finally {
       setDealSubmitting(false);
     }
@@ -282,6 +368,21 @@ export function BuyerOffers() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
+      {toastMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastMsg("")}
+            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {/* ======================================================== */}
       {/* 1. HEADER SECTION & REQUIREMENT TOGGLE                   */}
       {/* ======================================================== */}
@@ -571,6 +672,7 @@ export function BuyerOffers() {
                       className="flex items-center gap-2.5 text-left group/seller cursor-pointer min-w-0"
                     >
                       <Avatar
+                        src={seller.sellerAvatar || seller.avatar || null}
                         name={seller.sellerName}
                         role="farmer"
                         size="md"
@@ -656,7 +758,7 @@ export function BuyerOffers() {
 
                     <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
                       <Calendar size={12} className="shrink-0" />
-                      <span>Harvest: <strong className="text-gray-700">{seller.expectedHarvestDate ? new Date(seller.expectedHarvestDate).toLocaleDateString() : "Ready"}</strong></span>
+                      <span>Harvest: <strong className="text-gray-700">{formatHarvestDateDisplay(seller.expectedHarvestDate)}</strong></span>
                     </div>
                   </div>
                 </div>
@@ -677,7 +779,7 @@ export function BuyerOffers() {
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs"
                     icon={Send}
                   >
-                    Initiate Deal
+                    Send Offer
                   </Button>
                 </div>
               </Card>
@@ -687,17 +789,26 @@ export function BuyerOffers() {
       )}
 
       {/* ======================================================== */}
-      {/* 4. CONFIRM DEAL MODAL (CREATES REAL DB CONTRACT)         */}
+      {/* 4. SEND OFFER MODAL (PENDING SELLER APPROVAL)            */}
       {/* ======================================================== */}
       <Modal
         isOpen={Boolean(selectedDealProduce)}
-        onClose={() => setSelectedDealProduce(null)}
-        title="Initiate & Confirm Deal"
-        subtitle={selectedDealProduce ? `Direct purchase with ${selectedDealProduce.sellerName}` : ""}
+        onClose={() => {
+          setSelectedDealProduce(null);
+          setDealError("");
+        }}
+        title="Send Offer to Farmer"
+        subtitle={selectedDealProduce ? `Propose purchase terms to ${selectedDealProduce.sellerName}` : ""}
         maxWidth="max-w-xl"
       >
         {selectedDealProduce && (
           <form onSubmit={handleConfirmDeal} className="space-y-4 text-xs sm:text-sm text-gray-700">
+            {dealError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
+                <X size={15} className="shrink-0 mt-0.5 cursor-pointer" onClick={() => setDealError("")} />
+                <span>{dealError}</span>
+              </div>
+            )}
             {/* Produce Header Banner */}
             <div className="flex items-start gap-4 p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
               <CropImage
@@ -727,7 +838,7 @@ export function BuyerOffers() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Purchase Quantity ({translateUnit(selectedDealProduce.unit, t)}) *
+                  Offered Quantity ({translateUnit(selectedDealProduce.unit, t)}) *
                 </label>
                 <Input
                   type="number"
@@ -745,7 +856,7 @@ export function BuyerOffers() {
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Agreed Price per {translateUnit(selectedDealProduce.unit, t)} (₹) *
+                  Offered Price per {translateUnit(selectedDealProduce.unit, t)} (₹) *
                 </label>
                 <Input
                   type="number"
@@ -764,7 +875,7 @@ export function BuyerOffers() {
             {/* Total Calculation Card */}
             <div className="p-3.5 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between">
               <div>
-                <span className="text-xs text-gray-500 font-medium">Total Contract Amount:</span>
+                <span className="text-xs text-gray-500 font-medium">Total Offer Amount:</span>
                 <p className="text-[11px] text-gray-400">
                   {Number(dealForm.quantity) || 0} {selectedDealProduce.unit} × ₹{Number(dealForm.agreed_price) || 0}
                 </p>
@@ -801,11 +912,11 @@ export function BuyerOffers() {
               </div>
             </div>
 
-            {/* Trust & Legal Banner */}
+            {/* Trust & Approval Disclaimer */}
             <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl text-blue-900 text-xs flex items-start gap-2">
               <ShieldCheck size={16} className="text-blue-700 shrink-0 mt-0.5" />
               <p>
-                Confirming this deal will automatically generate a legally binding procurement contract (Status: <strong>Order Confirmed</strong>) and reserve this lot directly with the farmer.
+                Sending this offer submits a purchase proposal to the farmer for approval (Status: <strong>Pending Seller Approval</strong>). A binding contract (<strong>Order Confirmed</strong>) is created only after the farmer accepts your offer.
               </p>
             </div>
 
@@ -815,7 +926,10 @@ export function BuyerOffers() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setSelectedDealProduce(null)}
+                onClick={() => {
+                  setSelectedDealProduce(null);
+                  setDealError("");
+                }}
               >
                 {t("common.cancel")}
               </Button>
@@ -827,7 +941,7 @@ export function BuyerOffers() {
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer shadow-xs"
                 icon={Send}
               >
-                {dealSubmitting ? "Confirming Deal..." : "Confirm Deal & Create Contract"}
+                {dealSubmitting ? "Sending Offer..." : "Send Offer"}
               </Button>
             </div>
           </form>
@@ -849,6 +963,7 @@ export function BuyerOffers() {
             {/* Header Identity */}
             <div className="flex items-start gap-4 p-4 bg-gradient-to-r from-emerald-50/70 via-gray-50 to-white rounded-xl border border-emerald-100">
               <Avatar
+                src={selectedSellerProfile.sellerAvatar || selectedSellerProfile.avatar || null}
                 name={selectedSellerProfile.sellerName}
                 role="farmer"
                 size="xl"

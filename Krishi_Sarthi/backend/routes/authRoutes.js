@@ -39,11 +39,42 @@ router.get("/me", protect, async (req, res) => {
 
 router.put("/profile", protect, async (req, res) => {
     try {
-        const { name, avatar } = req.body;
-        await db.query(
-            "UPDATE users SET name = COALESCE(?, name), avatar = COALESCE(?, avatar) WHERE id = ?",
-            [name || null, avatar !== undefined ? avatar : null, req.user.id]
-        );
+        const { name, avatar } = req.body || {};
+
+        if (name !== undefined && (typeof name !== "string" || name.trim().length > 100)) {
+            return res.status(400).json({ message: "Invalid name" });
+        }
+
+        if (avatar !== undefined && avatar !== null && typeof avatar !== "string") {
+            return res.status(400).json({ message: "Invalid avatar format" });
+        }
+
+        // Guard against excessively large base64 payloads (~2MB max)
+        if (typeof avatar === "string" && avatar.length > 2 * 1024 * 1024) {
+            return res.status(400).json({ message: "Avatar image payload is too large" });
+        }
+
+        const updates = [];
+        const params = [];
+
+        if (typeof name === "string" && name.trim()) {
+            updates.push("name = ?");
+            params.push(name.trim());
+        }
+
+        // Distinguish omitted (undefined -> keep) from explicit clear (null or "") -> SET NULL
+        if (avatar !== undefined) {
+            updates.push("avatar = ?");
+            params.push(avatar === "" ? null : avatar);
+        }
+
+        if (updates.length > 0) {
+            params.push(req.user.id);
+            await db.query(
+                `UPDATE users SET ${updates.join(", ")} WHERE id = ?`,
+                params
+            );
+        }
 
         const [users] = await db.query(
             "SELECT id, name, email, role, avatar FROM users WHERE id = ?",

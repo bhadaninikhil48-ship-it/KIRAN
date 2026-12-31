@@ -160,6 +160,7 @@ export function BuyerContracts() {
           qualityGrade: c.quality_grade || "Grade A",
           sellerId: c.farmer_id || c.fpo_id,
           sellerName: c.seller_name || "Partner Farmer",
+          sellerAvatar: c.seller_avatar || null,
           sellerType: c.seller_type === "fpo" ? "FPO" : "Farmer",
           sellerLocation: `${c.seller_village ? c.seller_village + ", " : ""}${c.seller_district ? c.seller_district + ", " : ""}${c.seller_state || ""}`,
           sellerDistrict: c.seller_district || "Local Region",
@@ -669,6 +670,7 @@ export function BuyerContracts() {
                       className="flex items-center gap-2.5 text-left group/seller cursor-pointer min-w-0"
                     >
                       <Avatar
+                        src={contract.sellerAvatar || null}
                         name={contract.sellerName}
                         role={contract.sellerType === "FPO" ? "fpo" : "farmer"}
                         size="sm"
@@ -1069,6 +1071,7 @@ export function BuyerContracts() {
           <div className="space-y-4 text-xs sm:text-sm text-gray-700">
             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
               <Avatar
+                src={selectedSellerProfile.sellerAvatar || null}
                 name={selectedSellerProfile.sellerName}
                 role={selectedSellerProfile.sellerType === "FPO" ? "fpo" : "farmer"}
                 size="lg"

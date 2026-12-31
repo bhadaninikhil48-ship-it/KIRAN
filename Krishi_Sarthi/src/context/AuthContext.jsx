@@ -49,10 +49,14 @@ export const AuthProvider = ({ children }) => {
       try {
         const response = await api.get("/api/auth/me");
         if (response?.user) {
+          const serverAvatar = response.user.avatar || null;
           const cachedAvatar =
+            serverAvatar ||
             (response.user.id && localStorage.getItem(`kiran_avatar_${response.user.id}`)) ||
-            user?.avatar ||
             null;
+          if (serverAvatar && response.user.id) {
+            localStorage.setItem(`kiran_avatar_${response.user.id}`, serverAvatar);
+          }
           let cachedLocation =
             (response.user.id && localStorage.getItem(`kiran_location_${response.user.id}`)) ||
             user?.location ||

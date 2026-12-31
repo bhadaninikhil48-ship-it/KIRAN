@@ -342,8 +342,20 @@ export function Offers() {
   // Open Negotiation Modal
   const handleOpenNegotiate = async (offer) => {
     setActiveOffer(offer);
-    setCounterPrice(offer.latest_counter_price || offer.offer_price || "");
-    setCounterQuantity(offer.latest_counter_quantity || offer.quantity || "");
+    setCounterPrice(
+      offer.latest_counter_price != null
+        ? String(offer.latest_counter_price)
+        : offer.offer_price != null
+        ? String(offer.offer_price)
+        : ""
+    );
+    setCounterQuantity(
+      offer.latest_counter_quantity != null
+        ? String(offer.latest_counter_quantity)
+        : offer.quantity != null
+        ? String(offer.quantity)
+        : ""
+    );
     setCounterMessage("");
     setCounterError("");
 
@@ -403,10 +415,23 @@ export function Offers() {
     if (e) e.preventDefault();
     if (!activeOffer) return;
 
+    const rawPrice = String(counterPrice ?? "").trim();
+    const rawQty = String(counterQuantity ?? "").trim();
+    const numPrice = Number(rawPrice);
+    const numQty = Number(rawQty);
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice <= 0) {
+      setCounterError("Please enter a valid positive counter rate.");
+      return;
+    }
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      setCounterError("Please enter a valid positive quantity.");
+      return;
+    }
+
     // Check MSP before submitting counter offer
     const check = await checkMspThreshold({
       crop: activeOffer.crop_name,
-      price: Number(counterPrice),
+      price: numPrice,
       unit: activeOffer.unit || "quintal",
       grade: activeOffer.quality_grade,
     });

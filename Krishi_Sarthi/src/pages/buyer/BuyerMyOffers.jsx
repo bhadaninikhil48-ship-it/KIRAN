@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
   FileText,
   MessageSquare,
@@ -77,13 +77,21 @@ export function getBuyerOfferEffectiveStatus(offer) {
 export function BuyerMyOffers() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  // Toast banner passed from Send Offer redirect
+  const [toastMsg, setToastMsg] = useState(() => location.state?.toast || "");
 
   // Offers state
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Tab state: "received" | "sent" | "accepted" | "all"
-  const [activeTab, setActiveTab] = useState("received");
+  const [activeTab, setActiveTab] = useState(() => {
+    const tabParam = searchParams.get("tab");
+    return ["received", "sent", "accepted", "all"].includes(tabParam) ? tabParam : "received";
+  });
 
   // Filter & Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -325,14 +333,27 @@ export function BuyerMyOffers() {
     e.preventDefault();
     if (!negotiatingOffer) return;
 
+    const rawPrice = String(counterPrice ?? "").trim();
+    const rawQty = String(counterQuantity ?? "").trim();
+    const numPrice = Number(rawPrice);
+    const numQty = Number(rawQty);
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice <= 0) {
+      setCounterError("Please enter a valid positive counter rate.");
+      return;
+    }
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      setCounterError("Please enter a valid positive quantity.");
+      return;
+    }
+
     setSubmittingCounter(true);
     setCounterError("");
 
     try {
       await api.post("/api/negotiations", {
         offerId: negotiatingOffer.id,
-        price: Number(counterPrice),
-        quantity: Number(counterQuantity),
+        price: numPrice,
+        quantity: numQty,
         message: counterMessage,
       });
 
@@ -434,6 +455,21 @@ export function BuyerMyOffers() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
+      {toastMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastMsg("")}
+            className="text-emerald-700 hover:text-emerald-900 font-bold text-xs cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -811,6 +847,7 @@ export function BuyerMyOffers() {
                   <div className="flex items-center justify-between p-3 rounded-xl bg-gray-50/90 border border-gray-200/80">
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar
+                        src={o.seller_avatar || o.farmer_avatar || null}
                         name={sellerName}
                         role={o.seller_type === "fpo" ? "fpo" : "farmer"}
                         size="md"

@@ -18,6 +18,7 @@ import gsap from "gsap";
 import { isReducedMotion } from "../utils/animations";
 import { AuthContext } from "../context/AuthContext";
 import { useAddresses } from "../context/AddressContext";
+import { api } from "../services/api";
 import { Avatar } from "./ui/Avatar";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { translateDistrict, translateState, translateRole } from "../utils/translationHelpers";
@@ -65,6 +66,65 @@ export function Navbar({ onMenuToggle }) {
   const [notifications, setNotifications] = useState(initialNotifications);
   const notifRef = useRef(null);
   const location = useLocation();
+
+  // Load real pending offer notifications for Farmer / offer status updates for Buyer
+  useEffect(() => {
+    let active = true;
+    if (!user?.id || !user?.role) return;
+
+    const loadOfferNotifications = async () => {
+      try {
+        if (user.role === "farmer") {
+          const res = await api.get("/api/offers/my");
+          const list = Array.isArray(res?.offers) ? res.offers : [];
+          const incomingPending = list
+            .filter((o) => o.status === "pending" && o.latest_sender_role === "buyer")
+            .slice(0, 6)
+            .map((o) => {
+              const rate = Number(o.latest_counter_price || o.offer_price || 0);
+              const qty = Number(o.latest_counter_quantity || o.quantity || 0);
+              return {
+                id: `offer-in-${o.id}`,
+                title: `New Buyer Offer: ${o.buyer_name || "Buyer"}`,
+                desc: `${o.crop_name} • ${qty} ${o.unit || "quintal"} @ ₹${rate.toLocaleString()} (Total ₹${Math.round(qty * rate).toLocaleString()})`,
+                time: "Pending Approval",
+                type: "opportunity",
+                unread: true,
+                href: "/offers",
+              };
+            });
+          if (active) {
+            setNotifications([...incomingPending, ...initialNotifications]);
+          }
+        } else if (user.role === "buyer") {
+          const res = await api.get("/api/offers/buyer");
+          const list = Array.isArray(res?.offers) ? res.offers : [];
+          const updates = list
+            .filter((o) => o.status === "accepted" || o.status === "rejected")
+            .slice(0, 5)
+            .map((o) => ({
+              id: `offer-up-${o.id}-${o.status}`,
+              title: o.status === "accepted" ? `Offer Accepted: ${o.seller_name || "Farmer"}` : `Offer Rejected: ${o.seller_name || "Farmer"}`,
+              desc: `${o.crop_name} • ${o.quantity} ${o.unit || "quintal"} @ ₹${Number(o.latest_counter_price || o.offer_price || 0).toLocaleString()}`,
+              time: o.status === "accepted" ? "Order Confirmed" : "Rejected",
+              type: o.status === "accepted" ? "payment" : "market",
+              unread: true,
+              href: o.status === "accepted" ? "/buyer/contracts" : "/buyer/my-offers",
+            }));
+          if (active) {
+            setNotifications([...updates, ...initialNotifications]);
+          }
+        }
+      } catch {
+        // Keep baseline notifications silently if background fetch fails
+      }
+    };
+
+    loadOfferNotifications();
+    return () => {
+      active = false;
+    };
+  }, [user?.id, user?.role, showNotifications]);
 
   // Page title mapping
   const getPageTitle = (path) => {
@@ -330,7 +390,13 @@ export function Navbar({ onMenuToggle }) {
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    className={`p-3.5 hover:bg-gray-50/80 transition-colors flex gap-3 text-left ${n.unread ? "bg-emerald-50/30" : ""
+                    onClick={() => {
+                      if (n.href) {
+                        setShowNotifications(false);
+                        navigate(n.href);
+                      }
+                    }}
+                    className={`p-3.5 hover:bg-gray-50/80 transition-colors flex gap-3 text-left ${n.href ? "cursor-pointer" : ""} ${n.unread ? "bg-emerald-50/30" : ""
                       }`}
                   >
                     <div className="mt-0.5 flex-shrink-0">

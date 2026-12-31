@@ -141,7 +141,10 @@ export function FPOLots() {
         crop_name: lotForm.crop_name.trim(),
         unit: lotForm.unit || "quintal",
         quality_grade: lotForm.quality_grade ? lotForm.quality_grade.trim() : "Grade A",
-        expected_price: lotForm.expected_price ? parseFloat(lotForm.expected_price) : null,
+        expected_price:
+          String(lotForm.expected_price ?? "").trim() !== ""
+            ? parseFloat(lotForm.expected_price)
+            : null,
         aggregation_center: lotForm.aggregation_center ? lotForm.aggregation_center.trim() : null,
         status: lotForm.status || "aggregated",
         description: lotForm.description ? lotForm.description.trim() : null,

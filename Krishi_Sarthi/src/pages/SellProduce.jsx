@@ -668,11 +668,27 @@ export function SellProduce() {
 
   const handleListProduce = async (e) => {
     if (e) e.preventDefault();
+    setListingError("");
+
+    const rawQty = String(quantity ?? "").trim();
+    const rawPrice = String(expectedPrice ?? "").trim();
+    const numQty = Number(rawQty);
+    const numPrice = Number(rawPrice);
+
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty < 1) {
+      setListingError(t("produce.invalid_quantity", "Please enter a valid quantity (at least 1)."));
+      return;
+    }
+
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice < 100) {
+      setListingError(t("produce.invalid_price", "Please enter a valid target quoted rate (at least ₹100 / quintal)."));
+      return;
+    }
 
     // Pre-action MSP Check for New Listing (Action #4)
     const check = await checkMspThreshold({
       crop,
-      price: Number(expectedPrice),
+      price: numPrice,
       unit: "quintal", // Target Quoted Rate is in ₹/quintal
       grade,
     });
@@ -693,7 +709,7 @@ export function SellProduce() {
   // --- Action #5: Edit Listing Price with MSP Protection ---
   const handleOpenEditProduce = (item) => {
     setEditingProduce(item);
-    setEditPriceVal(item.expected_price || "");
+    setEditPriceVal(item.expected_price != null ? String(item.expected_price) : "");
   };
 
   const executeUpdateProduce = async (produceId, newPrice, confirmBelowMsp = false) => {
@@ -728,7 +744,12 @@ export function SellProduce() {
     if (e) e.preventDefault();
     if (!editingProduce) return;
 
-    const numNewPrice = Number(editPriceVal);
+    const rawNewPrice = String(editPriceVal ?? "").trim();
+    const numNewPrice = Number(rawNewPrice);
+    if (rawNewPrice === "" || !Number.isFinite(numNewPrice) || numNewPrice < 100) {
+      alert(t("produce.invalid_price", "Please enter a valid price (at least ₹100 / quintal)."));
+      return;
+    }
 
     // Pre-action MSP Check for Listing Price Edit (Action #5)
     const check = await checkMspThreshold({
@@ -765,8 +786,16 @@ export function SellProduce() {
   // Open Offer Modal for a requirement
   const handleOpenOfferModal = (req) => {
     setSelectedReq(req);
-    setOfferPrice(req.max_price || liveBenchmarkPrice || expectedPrice);
-    setOfferQty(req.quantity);
+    const defaultPrice =
+      req.max_price != null
+        ? String(req.max_price)
+        : liveBenchmarkPrice != null
+        ? String(liveBenchmarkPrice)
+        : expectedPrice !== "" && expectedPrice != null
+        ? String(expectedPrice)
+        : "";
+    setOfferPrice(defaultPrice);
+    setOfferQty(req.quantity != null ? String(req.quantity) : "");
     setOfferMsg(`I can supply ${grade} fresh ${translateCrop(req.crop_name, t)} from ${location || farmerProfileLocation}.`);
     setOfferError("");
   };
@@ -1222,7 +1251,7 @@ export function SellProduce() {
                         min="1"
                         step="1"
                         value={quantity}
-                        onChange={(e) => setQuantity(Number(e.target.value))}
+                        onChange={(e) => setQuantity(e.target.value)}
                         placeholder="2700"
                         required
                         className="min-w-0 flex-1 px-3 py-2.5 text-sm outline-none"
@@ -1245,7 +1274,7 @@ export function SellProduce() {
                     type="number"
                     min="100"
                     value={expectedPrice}
-                    onChange={(e) => setExpectedPrice(Number(e.target.value))}
+                    onChange={(e) => setExpectedPrice(e.target.value)}
                     suffix={t("produce.rate_suffix", "₹/q")}
                     required
                   />

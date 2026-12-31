@@ -349,10 +349,23 @@ export function Opportunities() {
     e.preventDefault();
     if (!selectedBuyerForOffer) return;
 
+    const rawPrice = String(offerPrice ?? "").trim();
+    const rawQty = String(offerQuantity ?? "").trim();
+    const numPrice = Number(rawPrice);
+    const numQty = Number(rawQty);
+    if (rawPrice === "" || !Number.isFinite(numPrice) || numPrice <= 0) {
+      setOfferError("Please enter a valid positive proposed price.");
+      return;
+    }
+    if (rawQty === "" || !Number.isFinite(numQty) || numQty <= 0) {
+      setOfferError("Please enter a valid positive quantity.");
+      return;
+    }
+
     // Check MSP before submitting offer to buyer
     const check = await checkMspThreshold({
       crop: selectedBuyerForOffer.crop_name,
-      price: Number(offerPrice),
+      price: numPrice,
       unit: selectedBuyerForOffer.unit || "quintal",
       grade: selectedBuyerForOffer.quality_grade,
     });
