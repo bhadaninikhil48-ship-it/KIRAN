@@ -1,0 +1,731 @@
+<USER_REQUEST>
+You are working on the KIRAN project.
+
+TASK:
+FIX AND COMPLETE THE FARMER → TRANSACTION & CONSIGNMENT TRACKING → BACKUP BUYER / DEAL RECOVERY FEATURE.
+
+The current Backup Buyer section is showing buyers for multiple unrelated crops.
+It must become fully dynamic and contract-specific.
+
+==================================================
+1. CURRENT PROBLEM
+==================================================
+
+The current "Find Backup Buyer" / "Deal Recovery Protocol" section is showing buyers for unrelated crops.
+
+Example from the current UI:
+
+Current contract may be for:
+Sugarcane
+
+But Backup Buyer section is showing:
+
+- Sugarcane
+- Wheat
+- Potato
+- Lemon
+- etc.
+
+This is incorrect.
+
+Backup buyers must be determined from the CURRENT CONTRACT being viewed.
+
+==================================================
+2. CORE RULE — SAME CROP ONLY
+==================================================
+
+When the farmer opens Backup Buyers for a contract:
+
+First identify the crop/commodity of the CURRENT contract.
+
+Example:
+
+Current Contract:
+Crop = Banana
+
+Then:
+
+Find Backup Buyer
+        ↓
+Find eligible active buyer demands
+        ↓
+Filter by Crop = Banana
+        ↓
+Show ONLY Banana buyers
+
+Do NOT show:
+
+- Wheat buyers
+- Lemon buyers
+- Potato buyers
+- Sugarcane buyers
+- Any other crop
+
+The filtering must be dynamic.
+
+Do NOT hardcode any crop.
+
+==================================================
+3. CONTRACT-SPECIFIC FILTERING
+==================================================
+
+The Backup Buyer list must be based on the specific contract currently being viewed.
+
+Example:
+
+Farmer has:
+
+Contract #14
+Crop = Banana
+
+Contract #15
+Crop = Wheat
+
+If farmer opens Backup Buyer for Contract #14:
+
+Only Banana backup buyers should appear.
+
+If farmer opens Backup Buyer for Contract #15:
+
+Only Wheat backup buyers should appear.
+
+Do NOT use all buyer demands belonging to the farmer as one global list.
+
+The current contract is the source context.
+
+==================================================
+4. CURRENT BUYER MUST NOT APPEAR AS BACKUP
+==================================================
+
+The buyer who is already associated with the current contract must NOT appear again as a backup buyer.
+
+Example:
+
+Current contract:
+
+Crop = Banana
+Current Buyer = AmitAgroBuyer
+
+Backup Buyer results should:
+
+- match Banana
+- be eligible
+- be active
+- NOT be AmitAgroBuyer
+
+Do not show the current contracted buyer as their own backup.
+
+==================================================
+5. BACKUP BUYER BUTTON MUST ALWAYS BE FUNCTIONAL
+==================================================
+
+The "Find Backup Buyer" button must always be clickable/functional.
+
+IMPORTANT:
+
+Do NOT make the button functional only after the current buyer cancels the deal.
+
+The farmer must be able to click:
+
+[ Find Backup Buyer ]
+
+while the current deal is still active.
+
+When clicked:
+
+→ immediately search for eligible backup buyers
+→ filter them by the current contract's crop
+→ show the matching buyers
+
+The button must NOT be disabled merely because the current deal is still active.
+
+==================================================
+6. BEFORE DEAL CANCELLATION
+==================================================
+
+Example:
+
+Current contract:
+
+Crop = Banana
+Buyer = Buyer A
+Status = Active / Confirmed
+
+Farmer clicks:
+
+[ Find Backup Buyer ]
+
+System should show:
+
+Backup Buyers for Banana
+
+Buyer B
+Buyer C
+Buyer D
+
+ONLY if they are actual eligible Banana buyers.
+
+The farmer can see the potential backup options before cancellation.
+
+Do NOT wait for cancellation before allowing this functionality.
+
+==================================================
+7. AFTER DEAL CANCELLATION
+==================================================
+
+If the current buyer cancels the deal:
+
+Example:
+
+Buyer A
+Banana
+        ↓
+Deal Cancelled
+        ↓
+Deal Recovery
+        ↓
+Immediately identify eligible Banana backup buyers
+        ↓
+Show / surface those backup opportunities to the farmer
+
+The system should preserve the original contract context:
+
+- Crop
+- Quantity
+- Grade, if applicable
+- Farmer
+- Relevant location
+- Other existing contract context
+
+Do NOT ask the farmer to manually select the crop again.
+
+The cancelled contract itself determines the crop.
+
+==================================================
+8. INSTANT RECOVERY BEHAVIOR
+==================================================
+
+When a deal is cancelled, the backup-buyer system should immediately use the cancelled contract's crop to find backup buyers.
+
+Example:
+
+Cancelled deal:
+Crop = Banana
+
+System:
+
+Cancelled Banana Deal
+        ↓
+Search active eligible Banana buyer demands
+        ↓
+Exclude current cancelled buyer
+        ↓
+Return Banana backup buyers
+        ↓
+Display them in Deal Recovery section
+
+The farmer should not need to:
+
+- manually select Banana
+- manually search Banana
+- reload unrelated pages
+- recreate the produce lot
+
+Use the existing data/API architecture wherever possible.
+
+==================================================
+9. NO BACKUP BUYER STATE
+==================================================
+
+This is VERY IMPORTANT.
+
+If the current contract is for Banana and there are ZERO eligible Banana backup buyers:
+
+DO NOT show buyers for other crops.
+
+DO NOT fill the UI with unrelated buyers.
+
+DO NOT hardcode a buyer.
+
+DO NOT show fake data.
+
+Instead show a proper empty state:
+
+"No Backup Buyer Available"
+
+Example:
+
+------------------------------------------
+Deal Recovery
+
+No Backup Buyer Available
+
+Currently, no eligible buyer is available
+for Banana.
+------------------------------------------
+
+The crop name should be dynamic.
+
+Example:
+
+No eligible buyer is available for Banana.
+
+For Wheat:
+
+No eligible buyer is available for Wheat.
+
+For Potato:
+
+No eligible buyer is available for Potato.
+
+==================================================
+10. EMPTY STATE MUST COME FROM REAL DATA
+==================================================
+
+The "No Backup Buyer Available" state must be based on the actual backend/API result.
+
+Logic:
+
+currentCrop
+    ↓
+query eligible active buyer demands
+    ↓
+filter by currentCrop
+    ↓
+exclude current buyer
+    ↓
+count results
+
+If count > 0:
+    Show backup buyers
+
+If count === 0:
+    Show "No Backup Buyer Available"
+
+Do NOT hardcode:
+
+if crop === "Banana"
+
+or any similar crop-specific condition.
+
+==================================================
+11. ELIGIBLE BACKUP BUYERS
+==================================================
+
+Use the project's existing buyer requirement/demand data and eligibility rules.
+
+A backup buyer should be:
+
+- An actual buyer from the database
+- Having an active/open requirement/demand
+- Matching the current contract's crop
+- Eligible according to the existing system
+- Not the current contracted buyer
+
+Do NOT create mock/demo buyers.
+
+Do NOT introduce random buyers.
+
+Do NOT use unrelated buyer records just because they exist in the database.
+
+If the project already has additional eligibility/filtering rules, preserve and reuse them.
+
+==================================================
+12. BACKUP BUYER INFORMATION
+==================================================
+
+Keep the existing useful buyer information where available:
+
+- Buyer profile/image
+- Buyer name
+- Verification status
+- Crop
+- Required quantity
+- Grade
+- Target budget/rate
+- Location
+- Existing relevant buyer information
+- Existing "Connect Instantly" / connection action
+
+Do not invent missing values.
+
+If a value does not exist, use the existing safe fallback.
+
+==================================================
+13. CONNECTION / RECOVERY ACTION
+==================================================
+
+Preserve the existing "Connect Instantly" / backup buyer action if it already exists.
+
+When the farmer connects with a backup buyer:
+
+Use the existing offer/deal/negotiation system.
+
+Do NOT create a completely separate parallel transaction architecture unless the current implementation genuinely requires it.
+
+The backup buyer should eventually be able to become the new buyer for the farmer's failed/cancelled deal through the existing deal flow.
+
+Do not automatically mark a new contract as confirmed without the existing confirmation/deal process.
+
+==================================================
+14. DO NOT AUTO-CANCEL ACTIVE DEALS
+==================================================
+
+Finding backup buyers must NOT cancel the current active deal.
+
+Example:
+
+Current deal:
+Buyer A
+Status = Confirmed
+
+Farmer clicks:
+Find Backup Buyer
+
+Result:
+Backup buyers are displayed.
+
+The original Buyer A contract remains unchanged.
+
+Only an actual cancellation event should change the original contract status.
+
+==================================================
+15. DEAL CANCELLATION MUST TRIGGER RECOVERY
+==================================================
+
+When a real cancellation occurs:
+
+1. Existing contract cancellation logic should remain intact.
+2. Identify the cancelled contract.
+3. Read its crop/commodity.
+4. Find active eligible buyer demands for that same crop.
+5. Exclude the cancelled/current buyer.
+6. Surface those buyers in the Deal Recovery / Backup Buyer section.
+
+Do not duplicate the contract unnecessarily.
+
+Do not create fake backup contracts.
+
+==================================================
+16. DATA SOURCE
+==================================================
+
+Use the existing backend/database as the source of truth.
+
+Do NOT create frontend-only backup buyer data.
+
+Do NOT hardcode:
+
+- Banana buyers
+- Wheat buyers
+- Sugarcane buyers
+- Prices
+- Quantities
+- Names
+- Locations
+
+All displayed backup buyer information must come from actual database/API data.
+
+==================================================
+17. CROP MATCHING
+==================================================
+
+Be careful with crop identity.
+
+Use the project's existing canonical crop values/identifiers for filtering.
+
+Do NOT compare translated display strings if the system already has canonical crop values.
+
+For example:
+
+Backend/API:
+canonical crop value
+
+Frontend:
+localized crop display
+
+Filtering should use the canonical value.
+
+Do NOT break the existing crop translation system.
+
+==================================================
+18. MULTIPLE ACTIVE CONTRACTS
+==================================================
+
+The system must work correctly when a farmer has multiple active contracts.
+
+Example:
+
+Contract #14 → Banana
+Contract #15 → Wheat
+Contract #16 → Potato
+
+For Contract #14:
+
+Backup buyers → Banana only
+
+For Contract #15:
+
+Backup buyers → Wheat only
+
+For Contract #16:
+
+Backup buyers → Potato only
+
+Never mix the results.
+
+==================================================
+19. UI BEHAVIOR
+==================================================
+
+Keep the existing Deal Recovery / Backup Buyer visual design.
+
+Do NOT unnecessarily redesign the whole Transaction page.
+
+Only improve the logic and states required for this feature.
+
+The section should clearly communicate:
+
+- Which crop the backup search is for
+- Available backup buyers
+OR
+- No Backup Buyer Available
+
+The button should remain:
+
+[ Find Backup Buyer ]
+
+when the feature is available.
+
+After opening the backup list, the farmer should be able to hide/close it using the existing UI behavior.
+
+==================================================
+20. IMPORTANT — DO NOT BREAK EXISTING TRANSACTION SYSTEM
+==================================================
+
+Do NOT modify unnecessarily:
+
+- Transaction status lifecycle
+- Order Confirmed
+- Pickup Completed
+- In Delivery
+- Delivered
+- Payment Initiated
+- Payment Successful
+- Farmer transaction viewing
+- Buyer transaction status updates
+- Existing contract data
+- Authentication/ownership checks
+- Existing cancellation logic
+- Existing offer/negotiation system
+- Existing buyer requirement system
+- Existing farmer dashboard
+
+Only modify the parts necessary to implement/fix Backup Buyer / Deal Recovery.
+
+==================================================
+21. SECURITY / OWNERSHIP
+==================================================
+
+The backend must not trust a crop or contract ID supplied by the frontend without validating ownership/access.
+
+The farmer should only be able to request backup buyers for contracts they are authorized to view.
+
+Do not expose another farmer's contract information.
+
+==================================================
+22. TEST CASES
+==================================================
+
+TEST 1 — Active Banana contract
+
+Current contract:
+Banana
+
+Click:
+Find Backup Buyer
+
+Expected:
+Only eligible Banana buyers appear.
+
+PASS if:
+No Wheat/Lemon/Potato/Sugarcane buyers appear.
+
+--------------------------------------------------
+
+TEST 2 — Active contract before cancellation
+
+Current contract:
+Banana
+Status:
+Active/Confirmed
+
+Click:
+Find Backup Buyer
+
+Expected:
+Button works.
+
+Backup Banana buyers are displayed if available.
+
+The current contract is NOT cancelled.
+
+--------------------------------------------------
+
+TEST 3 — Current buyer exclusion
+
+Current contract:
+Banana
+Current buyer:
+Buyer A
+
+Buyer A also has an active Banana requirement.
+
+Expected:
+Buyer A must NOT appear as a backup buyer for its own contract.
+
+--------------------------------------------------
+
+TEST 4 — No Banana backup buyer
+
+Current contract:
+Banana
+
+Database:
+0 eligible Banana buyers after excluding current buyer.
+
+Expected:
+
+"No Backup Buyer Available"
+
+No Wheat/Lemon/Potato/etc. buyers should appear.
+
+--------------------------------------------------
+
+TEST 5 — Multiple crops
+
+Contracts:
+
+#14 → Banana
+#15 → Wheat
+#16 → Potato
+
+Expected:
+
+#14 backup → Banana only
+#15 backup → Wheat only
+#16 backup → Potato only
+
+--------------------------------------------------
+
+TEST 6 — Deal cancellation
+
+Current deal:
+Banana + Buyer A
+
+Buyer A cancels.
+
+Expected:
+
+Cancelled deal is preserved correctly.
+
+Backup recovery immediately uses:
+Crop = Banana
+
+Eligible Banana buyers are surfaced.
+
+No unrelated crops appear.
+
+--------------------------------------------------
+
+TEST 7 — Cancellation with zero backup buyers
+
+Buyer cancels Banana deal.
+
+No eligible Banana buyers exist.
+
+Expected:
+
+"No Backup Buyer Available"
+
+No unrelated buyer list.
+
+--------------------------------------------------
+
+TEST 8 — Real database data
+
+Verify that displayed backup buyers come from actual database/API records.
+
+Expected:
+
+No mock/demo backup buyer data.
+
+--------------------------------------------------
+
+TEST 9 — Existing transaction lifecycle
+
+Verify that the existing transaction status flow still works.
+
+Expected:
+
+No regression in:
+
+Order Confirmed
+→ Pickup Completed
+→ In Delivery
+→ Delivered
+→ Payment Initiated
+→ Payment Successful
+
+--------------------------------------------------
+
+TEST 10 — Existing cancellation flow
+
+Verify that cancellation still works normally.
+
+Expected:
+
+Cancellation behavior is unchanged except that Deal Recovery now correctly uses the cancelled contract's crop.
+
+==================================================
+FINAL REPORT
+==================================================
+
+Before finishing, inspect the actual rendered UI and test with real database records.
+
+Report:
+
+1. Same-crop filtering: YES/NO
+2. Current buyer excluded: YES/NO
+3. Backup Buyer button always functional: YES/NO
+4. Backup buyers available before cancellation: YES/NO
+5. Cancellation triggers same-crop recovery: YES/NO
+6. No-backup state is dynamic: YES/NO
+7. No unrelated crops shown: YES/NO
+8. No hardcoded/mock buyer data introduced: YES/NO
+9. Multiple contracts handled independently: YES/NO
+10. Existing transaction lifecycle preserved: YES/NO
+11. Existing cancellation logic preserved: YES/NO
+12. Tests passed: X/Y
+
+Also report:
+
+- Files changed
+- Backend/API changes
+- Frontend changes
+- Exact crop-matching logic used
+- How current buyer exclusion works
+- How "No Backup Buyer Available" is determined
+
+FINAL:
+
+BACKUP BUYER / DEAL RECOVERY COMPLETE: YES/NO
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-09-25T17:57:47+05:30.
+
+The user has uploaded 2 image(s):
+- C:/Users/mohit/.gemini/antigravity/brain/9fa5e235-6b13-493a-aa3a-e55b5ac4dedb/.user_uploaded/media_1790339118861.png
+- C:/Users/mohit/.gemini/antigravity/brain/9fa5e235-6b13-493a-aa3a-e55b5ac4dedb/.user_uploaded/media_1790339139661.png
+You can embed these images in an artifact if you need the USER to review them.
+</ADDITIONAL_METADATA>
