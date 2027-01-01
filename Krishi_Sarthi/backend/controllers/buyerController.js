@@ -14,6 +14,19 @@ import {
     isRequirementExpired,
 } from "../jobs/requirementExpiryJob.js";
 
+/**
+ * Returns the YYYY-MM-DD IST cutoff date (todayIST minus maxAgeDays).
+ * Uses pure UTC calendar arithmetic on the IST YYYY-MM-DD string to avoid timezone drift.
+ */
+export function getHarvestCutoffDateIST(todayIST = getTodayIST(), maxAgeDays = 30) {
+    const match = String(todayIST || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const [, y, m, d] = match;
+    return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d) - maxAgeDays))
+        .toISOString()
+        .slice(0, 10);
+}
+
 export const createBuyerRequirement = async (req, res) => {
     try {
         const buyerId = req.user.id;
@@ -32,7 +45,10 @@ export const createBuyerRequirement = async (req, res) => {
             longitude
         } = req.body;
 
-        if (!crop_name || !quantity) {
+        const cleanCropName = typeof crop_name === "string" ? crop_name.trim() : "";
+        const cleanLocation = typeof location === "string" && location.trim() ? location.trim() : null;
+
+        if (!cleanCropName || !quantity) {
             return res.status(400).json({
                 message: "Crop name and quantity are required"
             });
@@ -63,8 +79,8 @@ export const createBuyerRequirement = async (req, res) => {
         let finalLng = longitude != null && !isNaN(Number(longitude)) ? Number(longitude) : null;
 
         // Automatically geocode location via MapTiler if coordinates not directly supplied
-        if ((finalLat == null || finalLng == null) && location && typeof location === "string" && location.trim()) {
-            const geocoded = await geocodeAddress(location.trim());
+        if ((finalLat == null || finalLng == null) && cleanLocation) {
+            const geocoded = await geocodeAddress(cleanLocation);
             if (geocoded) {
                 finalLat = geocoded.lat;
                 finalLng = geocoded.lng;
@@ -94,19 +110,20 @@ export const createBuyerRequirement = async (req, res) => {
                 required_by,
                 location,
                 notes,
+                status,
                 latitude,
                 longitude
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
             [
                 buyerId,
-                crop_name,
+                cleanCropName,
                 quantity,
                 unit || "kg",
                 quality_grade || null,
                 max_price || null,
                 requiredByDate,
-                location || null,
+                cleanLocation,
                 noteText,
                 finalLat,
                 finalLng
@@ -119,13 +136,13 @@ export const createBuyerRequirement = async (req, res) => {
             requirement: {
                 id: result.insertId,
                 buyer_id: buyerId,
-                crop_name,
+                crop_name: cleanCropName,
                 quantity,
                 unit: unit || "kg",
                 quality_grade: quality_grade || null,
                 max_price: max_price || null,
                 required_by: requiredByDate,
-                location: location || null,
+                location: cleanLocation,
                 notes: noteText,
                 status: "open",
                 latitude: finalLat,
@@ -293,7 +310,11 @@ export const getNearbySellers = async (req, res) => {
             buyerCoords = await resolveUserCoordinates(buyerId, "buyer");
         }
 
-        // Fetch available produce joined with farmer profiles and user accounts
+        const todayIST = getTodayIST();
+        const harvestCutoffIST = getHarvestCutoffDateIST(todayIST, 30);
+
+        // Fetch available produce joined with farmer profiles, user accounts, and default address fallback.
+        // Eligibility rule: status='available', non-null harvest date >= (todayIST - 30 days).
         let query = `
             SELECT 
                 p.id,
@@ -303,8 +324,8 @@ export const getNearbySellers = async (req, res) => {
                 p.unit,
                 p.expected_price,
                 p.quality_grade,
-                p.expected_harvest_date,
-                p.available_from,
+                DATE_FORMAT(p.expected_harvest_date, '%Y-%m-%d') AS expected_harvest_date,
+                DATE_FORMAT(p.available_from, '%Y-%m-%d') AS available_from,
                 p.location AS produce_location,
                 p.latitude AS produce_lat,
                 p.longitude AS produce_lng,
@@ -312,26 +333,37 @@ export const getNearbySellers = async (req, res) => {
                 u.id AS user_id,
                 u.name AS farmer_name,
                 u.email AS farmer_email,
+                u.avatar AS farmer_avatar,
                 f.phone AS farmer_phone,
-                f.village AS farmer_village,
-                f.district AS farmer_district,
-                f.state AS farmer_state,
-                f.latitude AS farmer_lat,
-                f.longitude AS farmer_lng
+                COALESCE(NULLIF(TRIM(f.village), ''), addr.village_locality) AS farmer_village,
+                COALESCE(NULLIF(TRIM(f.district), ''), addr.district) AS farmer_district,
+                COALESCE(NULLIF(TRIM(f.state), ''), addr.state) AS farmer_state,
+                COALESCE(f.latitude, addr.latitude) AS farmer_lat,
+                COALESCE(f.longitude, addr.longitude) AS farmer_lng
             FROM produce p
             JOIN farmer_profiles f ON p.farmer_id = f.id
             JOIN users u ON f.user_id = u.id
+            LEFT JOIN addresses addr
+              ON addr.id = (
+                SELECT a2.id
+                FROM addresses a2
+                WHERE a2.user_id = u.id
+                ORDER BY a2.is_default DESC, a2.id DESC
+                LIMIT 1
+              )
             WHERE p.status = 'available'
+              AND p.expected_harvest_date IS NOT NULL
+              AND p.expected_harvest_date >= ?
         `;
-        const params = [];
+        const params = [harvestCutoffIST];
 
         if (crop && crop !== "all") {
-            query += " AND LOWER(p.crop_name) = LOWER(?)";
+            query += " AND LOWER(TRIM(p.crop_name)) = LOWER(TRIM(?))";
             params.push(crop.trim());
         }
 
         if (state && state !== "all") {
-            query += " AND LOWER(f.state) = LOWER(?)";
+            query += " AND LOWER(TRIM(COALESCE(NULLIF(TRIM(f.state), ''), addr.state, ''))) = LOWER(TRIM(?))";
             params.push(state.trim());
         }
 
@@ -340,9 +372,9 @@ export const getNearbySellers = async (req, res) => {
             query += ` AND (
                 LOWER(p.crop_name) LIKE ? OR
                 LOWER(u.name) LIKE ? OR
-                LOWER(f.district) LIKE ? OR
-                LOWER(f.state) LIKE ? OR
-                LOWER(f.village) LIKE ? OR
+                LOWER(COALESCE(NULLIF(TRIM(f.district), ''), addr.district, '')) LIKE ? OR
+                LOWER(COALESCE(NULLIF(TRIM(f.state), ''), addr.state, '')) LIKE ? OR
+                LOWER(COALESCE(NULLIF(TRIM(f.village), ''), addr.village_locality, '')) LIKE ? OR
                 LOWER(COALESCE(p.quality_grade, '')) LIKE ?
             )`;
             params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
@@ -372,6 +404,8 @@ export const getNearbySellers = async (req, res) => {
                 farmerId: r.farmer_id,
                 sellerUserId: r.user_id,
                 sellerName: r.farmer_name,
+                sellerAvatar: r.farmer_avatar || null,
+                avatar: r.farmer_avatar || null,
                 sellerEmail: r.farmer_email,
                 phone: r.farmer_phone,
                 sellerType: "Farmer",
@@ -418,6 +452,7 @@ export const getNearbySellers = async (req, res) => {
 
         res.status(200).json({
             sellers,
+            harvest_cutoff_date: harvestCutoffIST,
             total: sellers.length,
             buyer_location_configured: Boolean(buyerCoords)
         });

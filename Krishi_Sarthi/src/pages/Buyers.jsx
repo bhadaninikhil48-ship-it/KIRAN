@@ -53,6 +53,7 @@ export function Buyers() {
 
   const [buyers, setBuyers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [cropFilter, setCropFilter] = useState("All");
   const [sortBy, setSortBy] = useState("netRealizationDesc");
@@ -91,10 +92,12 @@ export function Buyers() {
   const fetchBuyerRequirements = async () => {
     try {
       setLoading(true);
+      setError("");
       const data = await api.get("/api/buyer/requirements/open");
-      setBuyers(data?.requirements || []);
+      setBuyers(Array.isArray(data?.requirements) ? data.requirements : []);
     } catch (err) {
       console.error("Failed to load buyer requirements:", err);
+      setError(err?.message || "Failed to load buyer requirements.");
     } finally {
       setLoading(false);
     }
@@ -393,18 +396,36 @@ export function Buyers() {
     return "📍 Distance unavailable";
   };
 
+  const availableCropOptions = useMemo(() => {
+    const seen = new Set(cropOptions.map((c) => c.value.trim().toLowerCase()));
+    const extras = [];
+    for (const b of buyers) {
+      const cleanName = typeof b.crop_name === "string" ? b.crop_name.trim() : "";
+      if (cleanName && !seen.has(cleanName.toLowerCase())) {
+        seen.add(cleanName.toLowerCase());
+        extras.push({ value: cleanName, label: cleanName });
+      }
+    }
+    return [...cropOptions, ...extras];
+  }, [buyers]);
+
   const filteredBuyers = useMemo(() => {
     return buyers
       .filter((b) => {
-        const query = searchQuery.toLowerCase();
+        const query = searchQuery.trim().toLowerCase();
         const matchesSearch =
+          !query ||
           b.buyer_name?.toLowerCase().includes(query) ||
           b.crop_name?.toLowerCase().includes(query) ||
-          b.location?.toLowerCase().includes(query);
+          b.location?.toLowerCase().includes(query) ||
+          b.buyer_delivery_address?.toLowerCase().includes(query) ||
+          b.buyer_village?.toLowerCase().includes(query) ||
+          b.buyer_district?.toLowerCase().includes(query) ||
+          b.buyer_state?.toLowerCase().includes(query);
 
         const matchesCrop =
           cropFilter === "All" ||
-          b.crop_name?.toLowerCase() === cropFilter.toLowerCase();
+          (b.crop_name || "").trim().toLowerCase() === cropFilter.trim().toLowerCase();
 
         return matchesSearch && matchesCrop;
       })
@@ -582,7 +603,7 @@ export function Buyers() {
           >
             <option value="All">{t("buyers.filterAllCrops")}</option>
 
-            {cropOptions.map((crop) => {
+            {availableCropOptions.map((crop) => {
               const localizedName = translateCrop(crop.value, t);
               const displayLabel =
                 localizedName && localizedName !== crop.value
@@ -614,6 +635,14 @@ export function Buyers() {
         <div className="min-h-[40vh] flex items-center justify-center">
           <LoadingState message={t("buyers.fetchingRequirements")} />
         </div>
+      ) : error ? (
+        <EmptyState
+          title="Unable to load buyer requirements"
+          description={error}
+          icon={AlertTriangle}
+          actionLabel="Retry"
+          onAction={fetchBuyerRequirements}
+        />
       ) : filteredBuyers.length === 0 ? (
         <EmptyState
           title={t("buyers.noRequirementsFound")}

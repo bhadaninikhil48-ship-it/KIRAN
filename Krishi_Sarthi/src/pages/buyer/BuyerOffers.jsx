@@ -43,6 +43,33 @@ import {
   translateUnit,
 } from "../../utils/translationHelpers";
 
+function getHarvestCutoffDateIST(maxAgeDays = 30) {
+  const todayIST = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [y, m, d] = todayIST.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - maxAgeDays)).toISOString().slice(0, 10);
+}
+
+function isHarvestDateEligible(dateStr, cutoffDate) {
+  if (!dateStr || typeof dateStr !== "string") return false;
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return false;
+  const iso = `${match[1]}-${match[2]}-${match[3]}`;
+  return iso >= cutoffDate;
+}
+
+function formatHarvestDateDisplay(dateStr) {
+  if (!dateStr) return "Unavailable";
+  const match = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "Unavailable";
+  const [, y, m, d] = match;
+  return `${d}/${m}/${y}`;
+}
+
 export function BuyerOffers() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -52,6 +79,7 @@ export function BuyerOffers() {
   const [sellersList, setSellersList] = useState([]);
   const [myRequirements, setMyRequirements] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [refreshSpin, setRefreshSpin] = useState(false);
   const [isLocationConfigured, setIsLocationConfigured] = useState(true);
 
@@ -84,24 +112,35 @@ export function BuyerOffers() {
   const fetchData = async ({ silent = false } = {}) => {
     try {
       if (!silent) setLoading(true);
+      setError("");
       const [sellersRes, reqsRes] = await Promise.allSettled([
         api.get("/api/buyer/sellers/nearby"),
         api.get("/api/buyer/requirements/my"),
       ]);
 
       if (sellersRes.status === "fulfilled") {
-        const data = sellersRes.value.data;
-        setSellersList(data.sellers || []);
+        // api.js returns the unwrapped JSON body directly; support legacy { data: ... } fallback defensively
+        const data =
+          sellersRes.value?.sellers !== undefined
+            ? sellersRes.value
+            : sellersRes.value?.data || {};
+        setSellersList(Array.isArray(data.sellers) ? data.sellers : []);
         setIsLocationConfigured(Boolean(data.buyer_location_configured));
+      } else {
+        setError(sellersRes.reason?.message || "Failed to load available sellers.");
       }
 
       if (reqsRes.status === "fulfilled") {
-        const reqs = reqsRes.value.data.requirements || [];
+        const data =
+          reqsRes.value?.requirements !== undefined
+            ? reqsRes.value
+            : reqsRes.value?.data || {};
+        const reqs = Array.isArray(data.requirements) ? data.requirements : [];
         setMyRequirements(reqs);
 
         // If initialCrop was set from URL, find matching requirement
         if (initialCrop) {
-          const match = reqs.find((r) => r.crop_name.toLowerCase() === initialCrop.toLowerCase());
+          const match = reqs.find((r) => (r.crop_name || "").trim().toLowerCase() === initialCrop.trim().toLowerCase());
           if (match) {
             setSelectedRequirementId(String(match.id));
           }
@@ -109,6 +148,7 @@ export function BuyerOffers() {
       }
     } catch (err) {
       console.error("Error loading sellers/requirements:", err);
+      setError(err?.message || "Failed to load available sellers.");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -164,7 +204,13 @@ export function BuyerOffers() {
 
   // Filter & Sort Engine
   const filteredSellers = useMemo(() => {
+    const harvestCutoff = getHarvestCutoffDateIST(30);
     return sellersList.filter((seller) => {
+      // 0. Defensive 30-day IST harvest-date eligibility guard (matches backend enforcement)
+      if (!isHarvestDateEligible(seller.expectedHarvestDate, harvestCutoff)) {
+        return false;
+      }
+
       // 1. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -174,19 +220,20 @@ export function BuyerOffers() {
         const matchDistrict = seller.district?.toLowerCase().includes(q);
         const matchState = seller.state?.toLowerCase().includes(q);
         const matchVillage = seller.village?.toLowerCase().includes(q);
-        if (!matchName && !matchCrop && !matchVariety && !matchDistrict && !matchState && !matchVillage) {
+        const matchLocation = seller.location?.toLowerCase().includes(q);
+        if (!matchName && !matchCrop && !matchVariety && !matchDistrict && !matchState && !matchVillage && !matchLocation) {
           return false;
         }
       }
 
       // 2. Crop Filter (either manual or triggered by requirement filter)
       if (selectedCrop !== "all") {
-        if (seller.crop.toLowerCase() !== selectedCrop.toLowerCase()) return false;
+        if ((seller.crop || "").trim().toLowerCase() !== selectedCrop.trim().toLowerCase()) return false;
       }
 
       // 3. State Filter
       if (selectedState !== "all") {
-        if (seller.state?.toLowerCase() !== selectedState.toLowerCase()) return false;
+        if ((seller.state || "").trim().toLowerCase() !== selectedState.trim().toLowerCase()) return false;
       }
 
       // 4. Seller Type Filter
@@ -480,6 +527,18 @@ export function BuyerOffers() {
         <Card className="p-12 text-center border-gray-200/90 rounded-2xl bg-white shadow-2xs">
           <LoadingState message="Discovering nearby farmers with available produce..." />
         </Card>
+      ) : error ? (
+        <Card className="p-10 text-center border-red-200 rounded-2xl bg-red-50/40 shadow-2xs">
+          <div className="max-w-md mx-auto space-y-3">
+            <h3 className="text-base font-bold text-red-900">Unable to load available sellers</h3>
+            <p className="text-xs text-red-700">{error}</p>
+            <div className="pt-1 flex justify-center">
+              <Button size="sm" variant="outline" onClick={() => fetchData()} className="cursor-pointer">
+                Retry
+              </Button>
+            </div>
+          </div>
+        </Card>
       ) : sellersList.length === 0 ? (
         /* Empty State: No farmers near location */
         <Card className="p-12 text-center border-gray-200/90 rounded-2xl bg-white shadow-2xs">
@@ -571,6 +630,7 @@ export function BuyerOffers() {
                       className="flex items-center gap-2.5 text-left group/seller cursor-pointer min-w-0"
                     >
                       <Avatar
+                        src={seller.sellerAvatar || seller.avatar || null}
                         name={seller.sellerName}
                         role="farmer"
                         size="md"
@@ -656,7 +716,7 @@ export function BuyerOffers() {
 
                     <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
                       <Calendar size={12} className="shrink-0" />
-                      <span>Harvest: <strong className="text-gray-700">{seller.expectedHarvestDate ? new Date(seller.expectedHarvestDate).toLocaleDateString() : "Ready"}</strong></span>
+                      <span>Harvest: <strong className="text-gray-700">{formatHarvestDateDisplay(seller.expectedHarvestDate)}</strong></span>
                     </div>
                   </div>
                 </div>
@@ -849,6 +909,7 @@ export function BuyerOffers() {
             {/* Header Identity */}
             <div className="flex items-start gap-4 p-4 bg-gradient-to-r from-emerald-50/70 via-gray-50 to-white rounded-xl border border-emerald-100">
               <Avatar
+                src={selectedSellerProfile.sellerAvatar || selectedSellerProfile.avatar || null}
                 name={selectedSellerProfile.sellerName}
                 role="farmer"
                 size="xl"

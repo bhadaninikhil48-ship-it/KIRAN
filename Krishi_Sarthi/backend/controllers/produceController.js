@@ -23,7 +23,10 @@ export const addProduce = async (req, res) => {
             longitude
         } = req.body;
 
-        if (!crop_name || !quantity) {
+        const cleanCropName = typeof crop_name === "string" ? crop_name.trim() : "";
+        const cleanLocation = typeof location === "string" && location.trim() ? location.trim() : null;
+
+        if (!cleanCropName || !quantity) {
             return res.status(400).json({
                 message: "Crop name and quantity are required"
             });
@@ -46,8 +49,8 @@ export const addProduce = async (req, res) => {
         let finalLng = longitude != null && !isNaN(Number(longitude)) ? Number(longitude) : null;
 
         // Auto-geocode location if not directly provided
-        if ((finalLat == null || finalLng == null) && location && typeof location === "string" && location.trim()) {
-            const geocoded = await geocodeAddress(location.trim());
+        if ((finalLat == null || finalLng == null) && cleanLocation) {
+            const geocoded = await geocodeAddress(cleanLocation);
             if (geocoded) {
                 finalLat = geocoded.lat;
                 finalLng = geocoded.lng;
@@ -69,7 +72,7 @@ export const addProduce = async (req, res) => {
         if (priceVal != null && !isNaN(Number(priceVal))) {
             const numPrice = Number(priceVal);
             const targetUnit = unit || "kg";
-            const mspRes = await lookupMsp({ crop: crop_name, gradeVariant: quality_grade });
+            const mspRes = await lookupMsp({ crop: cleanCropName, gradeVariant: quality_grade });
             if (mspRes.found && mspRes.mspPerQuintal != null) {
                 const mspQtl = Number(mspRes.mspPerQuintal);
                 const isPerKg = (targetUnit === "kg" && numPrice < 100);
@@ -80,7 +83,7 @@ export const addProduce = async (req, res) => {
                         message: `Your listing price (₹${numPrice}/${effectiveUnit}) is below the official MSP of ₹${threshold}/${effectiveUnit}. Confirmation required to proceed.`,
                         mspWarning: true,
                         mspData: {
-                            crop: crop_name,
+                            crop: cleanCropName,
                             farmerPrice: numPrice,
                             officialMsp: threshold,
                             officialMspPerQuintal: mspQtl,
@@ -103,14 +106,14 @@ export const addProduce = async (req, res) => {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 farmerProfileId,
-                crop_name,
+                cleanCropName,
                 quantity,
                 unit || "kg",
                 priceVal,
                 quality_grade || null,
                 expected_harvest_date || null,
                 available_from || null,
-                location || null,
+                cleanLocation,
                 finalLat,
                 finalLng
             ]
