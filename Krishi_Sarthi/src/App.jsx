@@ -1,5 +1,5 @@
 import { useState, useContext } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { AuthProvider, AuthContext } from "./context/AuthContext";
 import { AddressProvider } from "./context/AddressContext";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -127,12 +127,20 @@ function UnifiedProfile() {
   return <Profile />;
 }
 
+function FloatingLanguageGate() {
+  const location = useLocation();
+  const { user, token } = useContext(AuthContext);
+  // LandingPage already renders LanguageSwitcher in its glassmorphic header
+  if (location.pathname === "/" && (!token || !user)) return null;
+  return <LanguageSwitcher variant="floating" />;
+}
+
 function App() {
   return (
     <AuthProvider>
       <AddressProvider>
         <BrowserRouter>
-          <LanguageSwitcher variant="floating" />
+          <FloatingLanguageGate />
           <Routes>
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />

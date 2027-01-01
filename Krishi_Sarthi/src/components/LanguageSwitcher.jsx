@@ -1,6 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Globe } from "lucide-react";
+import { playClick } from "../utils/soundEngine";
 
 const languages = [
   { code: "en", label: "English", short: "EN" },
@@ -13,6 +14,7 @@ export function LanguageSwitcher({ variant = "floating", className = "" }) {
   const currentLang = i18n.language || "en";
 
   const handleLanguageChange = (code) => {
+    playClick();
     i18n.changeLanguage(code);
   };
 

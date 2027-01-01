@@ -1,12 +1,297 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
 @layer base {
   html, body {
-    overflow-x: hidden;
-    scroll-behavior: smooth;
+    overflow-x: clip;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  html:not(.lenis) {
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Landing Page micro-animations */
+@keyframes kiran-shimmer {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+.kiran-btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.kiran-btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.28),
+    transparent
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.kiran-btn-shimmer:hover::after {
+  animation: kiran-shimmer 0.85s ease-out;
+}
+
+@keyframes kiran-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+
+.kiran-float-slow {
+  animation: kiran-float 5.5s ease-in-out infinite;
+}
+
+.kiran-float-delayed {
+  animation: kiran-float 6.2s ease-in-out infinite 1.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kiran-float-slow,
+  .kiran-float-delayed,
+  .kiran-btn-shimmer:hover::after {
+    animation: none !important;
+  }
+}
+
+/* Hide native cursor on desktop fine-pointer devices only inside Landing Page */
+@media (min-width: 1024px) and (pointer: fine) {
+  .landing-page-root,
+  .landing-page-root a,
+  .landing-page-root button,
+  .landing-page-root .interactive-cta,
+  .landing-page-root .participant-card,
+  .landing-page-root .produce-card {
+    cursor: none !important;
+  }
+}
+
+/* Infinite Mandi Price Ticker Marquee */
+@keyframes mandi-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.mandi-marquee-track {
+  animation: mandi-marquee 34s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mandi-marquee-track {
+    animation: none !important;
+  }
+}
+
+/* Linear / Stripe-style Spotlight Hover Borders */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::before,
+.spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+/* Soft surface radial glow */
+.spotlight-card::before {
+  z-index: 1;
+  background: radial-gradient(
+    360px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(16, 185, 129, 0.14),
+    rgba(245, 158, 11, 0.08) 40%,
+    transparent 70%
+  );
+}
+
+/* Crisp illuminated border ring tracking the cursor */
+.spotlight-card::after {
+  z-index: 2;
+  padding: 1.5px;
+  background: radial-gradient(
+    260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(16, 185, 129, 0.85),
+    rgba(245, 158, 11, 0.65) 42%,
+    transparent 72%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.spotlight-card:hover::before,
+.spotlight-card:hover::after {
+  opacity: 1;
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .spotlight-card::before,
+  .spotlight-card::after {
+    display: none !important;
+  }
+}
+
+/* Subtle cinematic film grain overlay for dark sections (zero external requests) */
+.grain-overlay {
+  position: relative;
+}
+
+.grain-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
+/* Workflow Red Neon Active Glow + One-Time Mirror-Shine Glass Sweep */
+@keyframes workflow-mirror-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.workflow-step {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 320ms ease, box-shadow 360ms ease, transform 300ms ease;
+}
+
+.workflow-step::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+}
+
+.workflow-step.is-neon-active {
+  border-color: rgba(251, 113, 133, 0.78);
+  box-shadow:
+    0 0 0 1px rgba(255, 46, 76, 0.25),
+    0 0 22px rgba(255, 46, 76, 0.2),
+    0 12px 30px rgba(15, 23, 42, 0.08);
+}
+
+.workflow-step.is-neon-active .workflow-icon-badge {
+  background-color: #ff2e4c;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(255, 46, 76, 0.55);
+}
+
+.workflow-step.is-neon-active::after {
+  animation: workflow-mirror-sweep 0.85s ease-out 1 forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-step.is-neon-active::after {
+    animation: none !important;
+  }
+}
+
+/* Comfortable Devanagari (Hindi / Marathi) line-height & matra clearance */
+html[lang^="hi"] h1,
+html[lang^="mr"] h1,
+:lang(hi) h1,
+:lang(mr) h1 {
+  line-height: 1.38 !important;
+}
+
+html[lang^="hi"] h2,
+html[lang^="mr"] h2,
+html[lang^="hi"] h3,
+html[lang^="mr"] h3,
+:lang(hi) h2,
+:lang(mr) h2,
+:lang(hi) h3,
+:lang(mr) h3 {
+  line-height: 1.34 !important;
+}
+
+html[lang^="hi"] .bg-clip-text,
+html[lang^="mr"] .bg-clip-text,
+:lang(hi) .bg-clip-text,
+:lang(mr) .bg-clip-text {
+  padding-top: 0.1em;
+  padding-bottom: 0.08em;
+}
+
+/* Gentle harmonic breeze sway for FooterVine leaf clusters */
+@keyframes vine-breeze {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+.vine-sway {
+  animation: vine-breeze 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vine-sway {
+    animation: none !important;
   }
 }
 
